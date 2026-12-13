@@ -4,9 +4,9 @@
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
 ## RTI-08 — trait en direct Metal sans allocation par image (13/12/2026, Claude)
-- Branche `claude/metal-econome-lot` (base main `15ba625`). `RenderResourcePool` (pur, testé dans RenderingChecks) : réserve bornée par clé, retour par le `deinit` du dernier propriétaire (`RenderPooled`), éviction des plus anciens, objets libérés hors verrou.
+- Branche `claude/metal-econome-lot` (recalée sur main `a880a0a`, qui contient RG-150 à 154). `RenderResourcePool` (pur, testé dans RenderingChecks) : réserve bornée par clé, retour par le `deinit` du dernier propriétaire (`RenderPooled`), éviction des plus anciens, objets libérés hors verrou.
 - `LiveStrokeRenderer` : textures R8 réutilisées (budget global seulement, mêmes device/taille/stockage), un tampon de segments par geste via `MetalBufferPool` (blocs alignés 256 o), `Coverage.owner` = poignée de réserve. `RenderEnergyEnvironment.apply()` règle la réserve sur `idlePoolBytes` (2 Mio max).
-- Hors périmètre volontaire : ensemble de résidence persistant (ME-08), fichiers touchés par la branche `claude/energie-capture-diapos` (autre session : RG-150 à 154, dont la réparation du test RG-147 de main).
+- Hors périmètre volontaire : compositeur et facteurs de surligneur (cibles `CAMetalDrawable`). La réparation du test RG-147 (SlidePhoto) est arrivée dans main avec `a880a0a` (RG-150/154) ; RG-151 y plafonne aussi le trait Metal à 60 i/s en Endurance.
 - ⏳ CI à confirmer ; essais iPad nécessaires (pixels résiduels, arrière-plan pendant un trait, pression mémoire).
 - RTI-09 (même branche) : `MetalResidencyCache` (un ensemble de résidence par geste, `commit` seulement si changement) + `ResidencyAging` pur testé (retrait après 2 soumissions inutilisées, 64 max, jamais un objet nécessaire). Pas appliqué au compositeur ni aux facteurs : cibles `CAMetalDrawable` à ne pas retenir (piste : résidence propre au `CAMetalLayer`).
 
