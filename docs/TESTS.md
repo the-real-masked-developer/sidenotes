@@ -45,6 +45,7 @@ Fichier `tests/QualityChecks/main.swift`, sur le code partagé `Sidenotes/Servic
 | AUTO-06 | Réorganiser les couleurs en glissant : rien ne bouge sans glisser ; positions justes ; bornes. |
 | AUTO-07 | Mode cours à 1 Hz : bruit, exposition, bandes de moniteur, petit curseur et léger déplacement ignorés ; texte local sur thème constant reconnu ; deux observations cohérentes, reset et anti-doublon. Depuis RG-152 : détails fins insensibles au décalage ligne par ligne d'une bande (amplitude 40 : aucun faux changement), un mot effacé de 10 px reste détecté. |
 | AUTO-23 | Moteur de prise automatique (`SlideCaptureEngine`, RG-152/153), scénarios simulés au format réel des empreintes : 3 diapos → 3 photos (4 tirages) ; prof qui passe ou reste devant une diapo déjà prise → aucune photo ; nouvelle diapo masquée → secours immédiat puis remplacé quand la vue se dégage (≤ 3 photos) ; prof qui ne part jamais → une seule photo, secours livré au changement suivant ; prof agité → budget de tentatives respecté ; bandes mobiles fortes (8 tirages) → aucune photo ; bandes sur la photo → reprises 3/7/15 s ; ligne ajoutée → prise ; écran noir → jamais pris ; diapo de 2 s prise, retour arrière sans doublon ; masque indisponible → aucun doublon livré ; jamais de photo avant stabilité, une seule prise en vol, échec = rien marqué comme pris. Cadence capteur (veille 5/4 i/s, recherche 10, chaleur 4/2, plages du format) et repère du masque Vision. |
+| AUTO-25 | Mesure d'énergie (`EnergyTraceReport`, NRJ-01) : moyenne du processeur au premier plan seulement, pic sans intervalle trop court, perte de batterie et perte par heure (pas d'extrapolation sous 5 min, rien en charge), activité graphique par seconde, avertissements (charge, arrêt anticipé, moteur ou luminosité changés) sans faux positif, rapport en français, tableau à 13 colonnes, nom de fichier sans accent. |
 | AUTO-24 | Interface sobre (`InterfaceEnergy`, RG-151) : halos du fond pré-calculés fidèles au flou gaussien (pic, décroissance, bord), animations d'ambiance coupées en économie d'énergie / Réduire les animations / pendant un geste, pulsation d'attente bornée en profil sobre ; cadence Metal plafonnée à 60 i/s en profil Endurance (`RenderingChecks`). |
 | AUTO-14 | Photo demandée par le Mac : proposée à l'iPhone / l'iPad, jamais à l'appareil qui la demande, oubliée après 3 min ou une fois traitée, horloges un peu décalées tolérées. |
 | AUTO-15 | Trousseau indisponible (Mac sans compte développeur) : un secret (clé, jeton) reste en mémoire, jamais dans les préférences ; seul le signet du dossier de la bibliothèque va dans les préférences. Trousseau disponible : tout reste dans le trousseau. |
@@ -93,6 +94,7 @@ appareils, batterie, installation Sideloadly : ces tests restent à faire sur te
 | testLectureNotebookAtCreation | COURS-32 (＋ › Nouveau cours avec diapos, première page à cadres, modèle repris, diapos d'exemple), COURS-33 (Mode photo depuis l'accueil) |
 | testNewPageLikePrevious | CAR-16 (Comme cette page), COURS-34 (Page de cours proposée, nouvelle page à cadres identique), COURS-35 (encadré des notes désactivé) |
 | testPagesPanelAndSettingsScreens | CAR-05, captures des Réglages |
+| testEnergyMeasurementReport | NRJ-01 (lancer, arrêter, rapport partageable, moteur Normal sur simulateur ; captures) |
 
 ## 1. Installation et mise à jour (INS)
 
@@ -400,6 +402,8 @@ Nécessite une clé IA (Réglages › IA).
 | REG-03 | P2 | Recherche (🔍) d'un mot écrit au clavier, d'un mot de diapo, d'un mot de PDF. | Les pages correspondantes sont trouvées. |
 | REG-04 | P2 | ⋯ › Flashcards › Générer, réviser, quitter, revenir. | Cartes sur tout le carnet ; progression gardée. |
 | REG-05 | P3 | Accueil › 🃏 : choisir un carnet et réviser. | Flashcards sans ouvrir le carnet. |
+| NRJ-01 | P3 | Réglages › Pages › Mesure d'énergie : 5 min, Lancer, écrire, laisser finir (ou Arrêter). Partager le dernier rapport. | Bandeau de fin ; rapport texte français (batterie, processeur, mémoire, température, activité Metal, relevés toutes les 10 s) ; avertissements si iPad en charge, luminosité ou moteur changés. |
+| NRJ-02 | P3 | Même mesure de 15 min en Normal puis en Metal (même page, luminosité fixe, mode Avion, débranché). | Deux rapports comparables ; en Normal « activité graphique Metal : aucune ». |
 
 ## 21. Régressions déjà corrigées (RG) — toujours à repasser
 
@@ -1140,3 +1144,5 @@ RTI-A1 : assertions complémentaires d'absence et de libération du cache régio
 - 13/12/2026 — RTI-09 : ensemble de résidence persistant pour le trait en direct Metal, validé seulement quand son contenu change. Nouveaux contrôles RenderingChecks (tenue, retrait différé, capacité, bornage sans réserve) ; `ResidencyAging.swift` ajouté aux compilations pures, `MetalResidencyCache.swift` au typecheck arm64. Aucun test retiré. Tests physiques non exécutés.
 
 - 13/12/2026 — RTI-10 : ensemble de résidence persistant pour les sources du compositeur Metal et pour les facteurs de surligneur, drawables via l'ensemble du `CAMetalLayer`, vidage sous permis en arrière-plan/pression. Aucun test retiré ; validation physique nécessaire.
+
+- 13/12/2026 — NRJ-01/02 et AUTO-25 : mesure d'énergie intégrée (Réglages › Pages). Test UI `testEnergyMeasurementReport` (groupe compagnon-couvertures, le plus court) ; compteurs d'activité Metal (`RenderActivityCounters`) incrémentés à chaque validation GPU, présentation et mise à jour de résidence, sans effet sur le rendu. Aucun test retiré.

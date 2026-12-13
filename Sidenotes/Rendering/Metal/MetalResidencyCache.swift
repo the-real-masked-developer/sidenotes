@@ -48,6 +48,7 @@ final class MetalResidencyCache: @unchecked Sendable {
             if !change.isEmpty {
                 residency.commit()
                 commitCount += 1
+                RenderActivityCounters.shared.residencyCommit()
             }
             return residency
         }
@@ -63,6 +64,7 @@ final class MetalResidencyCache: @unchecked Sendable {
             if !ids.isEmpty {
                 residency.commit()
                 commitCount += 1
+                RenderActivityCounters.shared.residencyCommit()
             }
         }
     }

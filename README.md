@@ -601,10 +601,31 @@ Les réglages sont rangés en **onglets** en haut de l'écran :
 | Onglet | Contenu |
 |---|---|
 | **Photo** | Flash, capture automatique, retouche de l'image, **accès à la galerie**, placement des diapos |
-| **Pages** | Valeurs de départ des nouveaux carnets : papier, écriture au clavier (police, taille) |
+| **Pages** | Valeurs de départ des nouveaux carnets : papier, écriture au clavier (police, taille), moteur graphique, **mesure d'énergie** |
 | **IA** | Fournisseur (Gemini par défaut), clés, notes en marge, images, coûts |
 | **Données** | Emplacement de la bibliothèque (iCloud Drive), sauvegardes, **partage avec ton PC** (Wi-Fi, appareils jumelés) |
 | **App** | **Compagnon** (afficher ou masquer, bulles), mises à jour, icône, thème |
+
+### ⚡ Mesurer la consommation (Normal ou Metal)
+
+Pour savoir quel moteur graphique use le moins ta batterie, l'app peut se mesurer elle-même, sans Mac :
+
+1. Débranche l'iPad, fixe la luminosité et active le mode Avion (sinon le Wi-Fi fausse la mesure).
+2. **Réglages › Pages › Mesure d'énergie** : choisis la durée (5, 15 ou 30 min) puis **Lancer la mesure**.
+3. Ferme les réglages et **écris normalement** (toujours la même page pour comparer).
+4. À la fin, un bandeau « Mesure d'énergie terminée » apparaît. Tu peux aussi arrêter plus tôt avec **Arrêter et créer le rapport**.
+5. **Partager le dernier rapport** (ou Fichiers › Sur mon iPad › Sidenotes › Mesures d'énergie) : un fichier texte à envoyer à ChatGPT ou Claude.
+6. Change le **moteur graphique** (même rubrique), rouvre le carnet et refais la même mesure.
+
+| Ce que contient le rapport | Pourquoi |
+|---|---|
+| Batterie au début et à la fin, perte par heure | Le chiffre final, mais iPadOS le donne par paliers : il faut plusieurs mesures |
+| Processeur de l'app (% d'un cœur) | Le plus précis sur 15 min : moins il y en a, moins l'app consomme |
+| Mémoire, température, mode économie d'énergie | Pour repérer une mesure faussée (iPad chaud, économie activée) |
+| Activité graphique Metal (travaux GPU/s, affichages/s) | Ce que fait réellement le moteur Metal ; « aucune » en mode Normal |
+| Relevés toutes les 10 s | Le détail, à ouvrir dans un tableur (séparateur « ; ») |
+
+Le rapport signale ce qui fausse la comparaison : iPad en charge, luminosité changée, moteur changé, arrêt anticipé, passage en arrière-plan. La mesure elle-même ne coûte presque rien (un relevé toutes les 10 s).
 
 ---
 
@@ -697,6 +718,12 @@ Ce qu'il faut savoir :
 ---
 
 ## 🛟 Problèmes fréquents
+
+<details>
+<summary><b>Mesure d'énergie : « Batterie : non disponible » ou batterie qui ne bouge pas</b></summary>
+
+iPadOS donne le niveau de batterie par paliers : sur 15 min, il peut ne baisser que de quelques points, voire pas du tout. Compare surtout la ligne **Processeur de l'app** et l'**activité graphique**, et refais chaque mesure deux fois. Si l'iPad était branché, le rapport l'indique : la batterie n'est alors pas interprétable. Si la mesure s'arrête au bout de quelques secondes avec « Mesure trop courte », relance-la et laisse-la tourner.
+</details>
 
 <details>
 <summary><b>Mode cours : « Caméra en pause » s'affiche</b></summary>
@@ -849,6 +876,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 13/12/2026 — **Mesure d'énergie intégrée** (Réglages › Pages) : 5, 15 ou 30 min de relevés (batterie, processeur, mémoire, température, activité graphique Metal), puis un rapport texte à partager pour comparer les moteurs Normal et Metal.
 
 - 13/12/2026 — Metal expérimental (RTI-10) : l'affichage (compositeur) et le surligneur gardent eux aussi leur liste de ressources GPU d'une image à l'autre ; les surfaces d'écran utilisent la liste fournie par le système. Liste vidée en arrière-plan et quand la mémoire manque. Rendu identique, mode Normal inchangé. Essais iPad nécessaires.
 

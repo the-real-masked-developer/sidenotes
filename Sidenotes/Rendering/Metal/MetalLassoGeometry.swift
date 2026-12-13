@@ -125,6 +125,7 @@ final class MetalLassoGeometry {
         let success: Bool = await withCheckedContinuation { continuation in
             let options = MTL4CommitOptions()
             options.addFeedbackHandler { continuation.resume(returning: $0.error == nil) }
+            RenderActivityCounters.shared.gpuSubmission()   // mesure d'énergie intégrée
             queue.commit([command],options:options)
         }
         defer { withExtendedLifetime((p,s,n,out,residency)) {} }

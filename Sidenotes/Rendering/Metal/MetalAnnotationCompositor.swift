@@ -125,9 +125,11 @@ final class MetalAnnotationCompositor {
         let ok: Bool = await withCheckedContinuation { continuation in
             let options = MTL4CommitOptions()
             options.addFeedbackHandler { feedback in continuation.resume(returning: feedback.error == nil) }
+            RenderActivityCounters.shared.gpuSubmission()   // mesure d'énergie intégrée
             queue.commit([command], options: options)
             queue.signalDrawable(drawable)
             drawable.present()
+            RenderActivityCounters.shared.present()
         }
         withExtendedLifetime((items, drawable, encoded, prepared, pathErasure)) {}
         guard ok else { throw Failure.gpu }
@@ -229,6 +231,7 @@ final class MetalAnnotationCompositor {
         let ok: Bool = await withCheckedContinuation { continuation in
             let options = MTL4CommitOptions()
             options.addFeedbackHandler { feedback in continuation.resume(returning: feedback.error == nil) }
+            RenderActivityCounters.shared.gpuSubmission()   // mesure d'énergie intégrée
             queue.commit([command], options: options)
         }
         withExtendedLifetime((output,items,prepared,encoded)) {}
@@ -333,6 +336,7 @@ final class MetalAnnotationCompositor {
         let ok: Bool = await withCheckedContinuation { continuation in
             let options = MTL4CommitOptions()
             options.addFeedbackHandler { feedback in continuation.resume(returning: feedback.error == nil) }
+            RenderActivityCounters.shared.gpuSubmission()   // mesure d'énergie intégrée
             queue.commit([command], options: options)
         }
         withExtendedLifetime((passes, encoded, colorStorage)) {}

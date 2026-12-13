@@ -324,6 +324,7 @@ final class LiveStrokeRenderer {
             let success: Bool = await withCheckedContinuation { continuation in
                 let options = MTL4CommitOptions()
                 options.addFeedbackHandler { feedback in continuation.resume(returning: feedback.error == nil) }
+                RenderActivityCounters.shared.gpuSubmission()   // mesure d'énergie intégrée
                 queue.commit([command], options: options)
             }
             withExtendedLifetime(encoded) {}

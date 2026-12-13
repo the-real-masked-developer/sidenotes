@@ -160,6 +160,7 @@ final class Metal4FactorBackend {
         let success: Bool = await withCheckedContinuation { continuation in
             let options = MTL4CommitOptions()
             options.addFeedbackHandler { feedback in continuation.resume(returning: feedback.error == nil) }
+            RenderActivityCounters.shared.gpuSubmission()   // mesure d'énergie intégrée
             queue.commit([commandBuffer], options: options)
         }
         withExtendedLifetime((operations, vectors, encoded)) {}

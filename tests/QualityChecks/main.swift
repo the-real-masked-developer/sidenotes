@@ -1769,3 +1769,88 @@ func slideCaptureEngineChecks() {
     print("PASS: RG-152 slide capture engine scenarios (occlusion, bands, blank, fallback budget) and RG-153 sensor policy")
 }
 slideCaptureEngineChecks()
+
+// NRJ-01 : mesure d'énergie intégrée — résumé, avertissements, rapport et tableau.
+func energyMeasurementChecks() {
+    func sample(_ t: Double, battery: Double? = 0.84, charging: Bool = false, cpu: Double, memory: Double = 300,
+                thermal: Int = 0, foreground: Bool = true, brightness: Double = 0.5,
+                gpu: Int = 0, presents: Int = 0, residency: Int = 0) -> EnergyTraceSample {
+        EnergyTraceSample(elapsed: t, battery: battery, charging: charging, cpuSeconds: cpu, memoryMB: memory,
+                          thermal: thermal, lowPower: false, foreground: foreground, brightness: brightness,
+                          gpuSubmissions: gpu, presents: presents, residencyCommits: residency)
+    }
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    let info = EnergyTraceInfo(start: start, plannedMinutes: 15, engineAtStart: "Metal 4 (expérimental)",
+                               engineAtEnd: "Metal 4 (expérimental)", energyProfile: "Équilibré",
+                               device: "iPad14,3", system: "iPadOS 26.2", appVersion: "1.0.347 (347)", maxFPS: 120)
+    require(EnergyTraceReport.summarize([]) == nil && EnergyTraceReport.summarize([sample(0, cpu: 1)]) == nil,
+            "NRJ-01 : au moins deux relevés")
+    require(EnergyTraceReport.summarize([sample(5, cpu: 1), sample(5, cpu: 2)]) == nil, "NRJ-01 : durée nulle refusée")
+
+    // 15 min, 25 % d'un cœur, batterie 84 → 80 %, 30 travaux GPU/s.
+    var trace: [EnergyTraceSample] = []
+    for i in 0...90 {
+        let t = Double(i) * 10
+        trace.append(sample(t, battery: 0.84 - 0.04 * t / 900, cpu: 100 + 0.25 * t, memory: i == 45 ? 420 : 300,
+                            gpu: Int(30 * t), presents: Int(60 * t), residency: i))
+    }
+    guard let full = EnergyTraceReport.summarize(trace) else { require(false, "NRJ-01 : résumé"); return }
+    require(abs(full.duration - 900) < 1e-9 && abs(full.foregroundDuration - 900) < 1e-9, "NRJ-01 : durée")
+    require(abs(full.cpuAverage - 25) < 1e-6 && abs(full.cpuPeak - 25) < 1e-6, "NRJ-01 : processeur moyen et pic (\(full.cpuAverage))")
+    require(abs((full.batteryDrop ?? -1) - 4) < 1e-6 && abs((full.batteryDropPerHour ?? -1) - 16) < 1e-6,
+            "NRJ-01 : batterie −4 pts, 16 pts/h")
+    require(abs(full.gpuPerSecond - 30) < 1e-6 && abs(full.presentsPerSecond - 60) < 1e-6 && abs(full.residencyPerSecond - 0.1) < 1e-6,
+            "NRJ-01 : activité graphique par seconde")
+    require(full.memoryPeak == 420 && full.memoryAverage > 300 && full.memoryAverage < 302, "NRJ-01 : mémoire moyenne et pic")
+
+    // Arrière-plan exclu de la moyenne du processeur ; pic mesuré sur des intervalles d'au moins 5 s.
+    let background = [sample(0, cpu: 0), sample(10, cpu: 5), sample(20, cpu: 5.2, foreground: false),
+                      sample(620, cpu: 5.4, foreground: false), sample(630, cpu: 5.4), sample(640, cpu: 10.4)]
+    guard let bg = EnergyTraceReport.summarize(background) else { require(false, "NRJ-01 : arrière-plan"); return }
+    require(abs(bg.foregroundDuration - 20) < 1e-9 && abs(bg.cpuAverage - 50) < 1e-6,
+            "NRJ-01 : moyenne au premier plan seulement (\(bg.cpuAverage))")
+    require(abs(bg.cpuPeak - 50) < 1e-6, "NRJ-01 : pic du processeur")
+    require(bg.batteryDropPerHour == nil || bg.duration >= 300, "NRJ-01 : perte par heure seulement au-delà de 5 min")
+    let quick = [sample(0, cpu: 0), sample(0.5, cpu: 1), sample(10, cpu: 1.5)]
+    // Sans la règle des 5 s, l'intervalle de 0,5 s donnerait un pic absurde de 200 %.
+    require(abs((EnergyTraceReport.summarize(quick)?.cpuPeak ?? 0) - 15) < 1e-6, "NRJ-01 : relevé immédiat sans pic absurde")
+    require((EnergyTraceReport.summarize(quick)?.batteryDropPerHour) == nil, "NRJ-01 : pas d'extrapolation sur 10 s")
+
+    // En charge : batterie non interprétable, avertie.
+    let plugged = [sample(0, charging: true, cpu: 0), sample(600, battery: 0.9, charging: true, cpu: 60)]
+    guard let charge = EnergyTraceReport.summarize(plugged) else { require(false, "NRJ-01 : en charge"); return }
+    require(charge.charging && charge.batteryDrop == nil && charge.batteryDropPerHour == nil, "NRJ-01 : pas de perte calculée en charge")
+    var shortInfo = info
+    shortInfo.engineAtEnd = "Normal"
+    let notes = EnergyTraceReport.warnings(info: shortInfo, summary: charge)
+    require(notes.contains { $0.contains("en charge") } && notes.contains { $0.contains("arrêtée avant la fin") } &&
+            notes.contains { $0.contains("moteur graphique a changé") }, "NRJ-01 : avertissements charge, arrêt anticipé, moteur")
+    let clean = EnergyTraceReport.warnings(info: info, summary: full)
+    require(!clean.contains { $0.contains("en charge") || $0.contains("arrêtée") || $0.contains("moteur graphique a changé") },
+            "NRJ-01 : aucun faux avertissement sur une mesure propre")
+    let dim = trace.enumerated().map { i, s in var s = s; s.brightness = i < 45 ? 0.5 : 0.8; return s }
+    require(EnergyTraceReport.warnings(info: info, summary: EnergyTraceReport.summarize(dim)!).contains { $0.contains("luminosité") },
+            "NRJ-01 : luminosité modifiée signalée")
+    let noBattery = [sample(0, battery: nil, cpu: 0), sample(60, battery: nil, cpu: 3)]
+    require(EnergyTraceReport.summarize(noBattery)?.batteryStart == nil, "NRJ-01 : batterie inconnue (Mac, simulateur)")
+
+    // Rapport complet, tableau et nom de fichier.
+    guard let text = EnergyTraceReport.text(info: info, samples: trace, end: start.addingTimeInterval(900)) else {
+        require(false, "NRJ-01 : rapport"); return
+    }
+    require(text.contains("Moteur graphique : Metal 4 (expérimental)") && text.contains("84 % → 80 % (−4 points, ≈ 16,0 points par heure)"),
+            "NRJ-01 : rapport lisible en français")
+    require(text.contains("25,0 % d'un cœur") && text.contains("30,0 travaux GPU/s"), "NRJ-01 : décimales françaises")
+    let table = EnergyTraceReport.csv(trace).split(separator: "\n")
+    require(table.count == 92 && table[0].hasPrefix("temps_s;batterie_pct") && table[1].split(separator: ";", omittingEmptySubsequences: false).count == 13,
+            "NRJ-01 : tableau complet, 13 colonnes")
+    require(table[2].split(separator: ";", omittingEmptySubsequences: false)[4] == "25,0", "NRJ-01 : processeur par relevé")
+    require(EnergyTraceReport.text(info: info, samples: [trace[0]], end: start) == nil, "NRJ-01 : pas de rapport vide")
+    let utc = { () -> Calendar in var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+    require(EnergyTraceReport.fileName(start: start, engine: "Metal 4 (expérimental)", calendar: utc) == "mesure-energie-2027-01-15-0800-metal.txt" &&
+            EnergyTraceReport.fileName(start: start, engine: "Normal", calendar: utc).hasSuffix("-normal.txt"), "NRJ-01 : nom de fichier sans accent")
+    require(EnergyTraceReport.duration(905) == "15 min 05 s" && EnergyTraceReport.duration(42) == "42 s" &&
+            EnergyTraceReport.duration(900) == "15 min" && EnergyTraceReport.number(.nan, 1) == "–", "NRJ-01 : durées et nombres")
+    print("PASS: NRJ-01 integrated energy measurement (summary, warnings, report, table)")
+}
+energyMeasurementChecks()

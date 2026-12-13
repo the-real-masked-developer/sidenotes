@@ -1052,6 +1052,41 @@ final class SidenotesUITests: XCTestCase {
 
     // MARK: Volet des pages, réglages (captures)
 
+    /// NRJ-01 : la mesure d'énergie se lance, s'arrête et produit un rapport partageable.
+    func testEnergyMeasurementReport() {
+        let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réglages'")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "Réglages accessibles depuis l'accueil")
+        settings.tap()
+        let pagesTab = app.buttons["Pages"].firstMatch
+        XCTAssertTrue(pagesTab.waitForExistence(timeout: 8), "Rubrique Pages")
+        pagesTab.tap()
+        let start = app.buttons["energy.start"].firstMatch
+        // Le formulaire des réglages : la liste qui contient le sélecteur de rubrique.
+        let form = app.collectionViews.containing(.button, identifier: "Pages").firstMatch
+        XCTAssertTrue(form.waitForExistence(timeout: 8), "Formulaire des réglages")
+        // La section peut se trouver plus bas dans le formulaire (lignes créées à l'affichage).
+        var swipes = 0
+        while !(start.exists && start.isHittable), swipes < 6 {
+            form.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(start.waitForExistence(timeout: 5) && start.isHittable, "NRJ-01 : bouton « Lancer la mesure »")
+        start.tap()
+        let stop = app.buttons["energy.stop"].firstMatch
+        XCTAssertTrue(stop.waitForExistence(timeout: 5), "NRJ-01 : mesure en cours")
+        shot("mesure-energie-en-cours")
+        // Scénario : deux relevés à des instants distincts avant l'arrêt.
+        Thread.sleep(forTimeInterval: 2)
+        stop.tap()
+        let share = app.buttons["energy.share"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 8), "NRJ-01 : rapport partageable")
+        let headline = app.staticTexts["energy.headline"].firstMatch
+        XCTAssertTrue(headline.waitForExistence(timeout: 3) && headline.label.contains("Normal"),
+                      "NRJ-01 : résumé du rapport (moteur Normal sur simulateur)")
+        XCTAssertTrue(start.waitForExistence(timeout: 3), "NRJ-01 : une nouvelle mesure peut être lancée")
+        shot("mesure-energie-rapport")
+    }
+
     /// CAR-05 : volet des pages ; captures des réglages.
     func testPagesPanelAndSettingsScreens() {
         XCTAssertTrue(createNotebook(unique("Volet")))
