@@ -67,4 +67,35 @@ final class MetalResidencyCache: @unchecked Sendable {
         }
     }
 }
+
+/// RTI-10 : vidage des ensembles persistants en arrière-plan, sous pression mémoire ou à marge
+/// critique. N'enregistrer qu'un ensemble dont **chaque** soumission détient le permis GPU exclusif
+/// et attend son feedback avant de le rendre : en détenant ce permis, aucune commande qui l'utilise
+/// n'est en vol, le retrait est donc sûr. Ne crée aucun moteur Metal.
+@available(iOS 26.0, macCatalyst 26.0, *)
+@MainActor
+enum MetalResidencyTrim {
+    private final class Ref {
+        weak var cache: MetalResidencyCache?
+        init(_ cache: MetalResidencyCache) { self.cache = cache }
+    }
+    private static var refs: [Ref] = []
+
+    static func register(_ cache: MetalResidencyCache) {
+        refs.removeAll { $0.cache == nil }
+        refs.append(Ref(cache))
+    }
+
+    static func trimAll() {
+        refs.removeAll { $0.cache == nil }
+        let caches = refs.compactMap { $0.cache }.filter { $0.residentCount > 0 }
+        guard !caches.isEmpty else { return }
+        Task { @MainActor in
+            let scheduler = RenderEnergyScheduler.shared
+            guard let permit = try? await scheduler.acquire(.interactive) else { return }
+            defer { scheduler.release(permit) }
+            for cache in caches { cache.removeAll() }
+        }
+    }
+}
 #endif

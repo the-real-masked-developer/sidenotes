@@ -42,8 +42,6 @@ final class MetalAnnotationCompositor {
     /// par image). Les drawables n'y entrent jamais : ils viennent de l'ensemble du `CAMetalLayer`.
     /// nil si sa création échoue : retour à un ensemble neuf par soumission.
     private let residency: MetalResidencyCache?
-    /// Compositeur déjà créé, sans jamais le créer (la sélection du moteur ne doit rien allouer).
-    private static weak var loaded: MetalAnnotationCompositor?
 
     private init?() {
         // Un premier geste opaque n'a pas besoin de compiler les
@@ -84,21 +82,10 @@ final class MetalAnnotationCompositor {
         self.arguments = arguments
         self.over = over
         self.erase = erase
-        self.residency = MetalResidencyCache(device: device, keepIdle: 4, capacity: 512)
-        Self.loaded = self
-    }
-
-    /// RTI-10 : arrière-plan ou pression mémoire. Libère les sources retenues par l'ensemble de
-    /// résidence persistant. Le permis GPU exclusif garantit qu'aucune commande du compositeur
-    /// n'est en vol (toutes attendent leur feedback avant de rendre le permis).
-    static func trimResidencyIfLoaded() {
-        guard let compositor = loaded, let residency = compositor.residency, residency.residentCount > 0 else { return }
-        Task { @MainActor in
-            let scheduler = RenderEnergyScheduler.shared
-            guard let permit = try? await scheduler.acquire(.interactive) else { return }
-            defer { scheduler.release(permit) }
-            residency.removeAll()
-        }
+        let residency = MetalResidencyCache(device: device, keepIdle: 4, capacity: 512)
+        self.residency = residency
+        // Chaque soumission du compositeur détient le permis GPU exclusif jusqu'au feedback.
+        if let residency { MetalResidencyTrim.register(residency) }
     }
 
     /// Le caller détient l'admission drawable jusqu'au reçu. L'attente

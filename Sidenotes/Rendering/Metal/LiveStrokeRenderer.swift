@@ -139,7 +139,10 @@ final class LiveStrokeRenderer {
         self.table = table
         self.pipeline = pipeline
         self.dummies = dummies
-        self.residency = MetalResidencyCache(device: device)
+        let residency = MetalResidencyCache(device: device)
+        self.residency = residency
+        // Chaque mise à jour détient le permis GPU exclusif jusqu'au feedback.
+        if let residency { MetalResidencyTrim.register(residency) }
         self.plan = LiveStrokePlan(grid: grid, smoothCurves: smoothCurves)
     }
 

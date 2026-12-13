@@ -850,7 +850,7 @@ Sidenotes/
 
 ## 📝 Journal des versions
 
-- 13/12/2026 — Metal expérimental (RTI-10) : l'affichage (compositeur) garde lui aussi sa liste de ressources GPU d'une image à l'autre ; les surfaces d'écran utilisent la liste fournie par le système. Liste vidée en arrière-plan et quand la mémoire manque. Rendu identique, mode Normal inchangé. Essais iPad nécessaires.
+- 13/12/2026 — Metal expérimental (RTI-10) : l'affichage (compositeur) et le surligneur gardent eux aussi leur liste de ressources GPU d'une image à l'autre ; les surfaces d'écran utilisent la liste fournie par le système. Liste vidée en arrière-plan et quand la mémoire manque. Rendu identique, mode Normal inchangé. Essais iPad nécessaires.
 
 - 13/12/2026 — Metal expérimental (RTI-09) : pendant l'écriture, la carte graphique garde la même liste de ressources d'une image à l'autre au lieu d'en reconstruire une à chaque image ; elle n'est mise à jour que si elle change. Rendu identique, mode Normal inchangé. Essais iPad nécessaires.
 

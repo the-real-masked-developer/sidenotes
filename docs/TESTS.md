@@ -1055,7 +1055,7 @@ RTI-A1 : assertions complémentaires d'absence et de libération du cache régio
 - 12/12/2026 — RTI-05/06/07 : RenderingChecks vérifie priorité visible/marge/reste sans perte de tuile, admission RenderDemand et géométrie réduction 2/4/8/16 ; 9 assertions et 25 350 placements isolés Swift 6 Linux réussis. testRTI05PathErasureWithoutMaskTexture compare pixels intérieur/extérieur dans une passe GPU ; testRTI06VectorMarkerFactorsAndHole vérifie trou winding, Multiply, Screen et append ; testM04VisiblePageIncrementalPublication adapté au premier lot vectoriel et conserve assertions de réutilisation ; testRTI07ExactInkSurvivesOnlyScaleChange et testRTI07SignedThumbnailReduction vérifient révision/échelle, repère signé, pixels et trous (GPU appareil). Tests écrits non exécutés physiquement, CI Apple requise. Base RG-141 IPA/intégrité réussies, release bloquée par testHorizonsCollectionGallery coverStyle.riso ; autres groupes XCTest verts.
 
 ### RTI-10 — 13/12/2026
-- Compilation : typecheck arm64 Swift 6 strict de `MetalAnnotationCompositor.swift` (ensemble persistant + `CAMetalLayer.residencySet`) ; tenue déjà couverte par `PASS: persistent residency set plan`.
+- Compilation : typecheck arm64 Swift 6 strict de `MetalAnnotationCompositor.swift` (ensemble persistant + `CAMetalLayer.residencySet`), `Metal4FactorBackend.swift` et `MetalResidencyTrim` ; tenue déjà couverte par `PASS: persistent residency set plan`.
 - XCTest existants de composition hors écran (RTI-03/06, parité du plan complet) : ils passent désormais par l'ensemble persistant ; à rejouer sur iPad compatible.
 - iPad (Metal 4) : écrire, surligner, gommer, lasso, défiler 50 pages, zoomer, papier clair/nuit ; changer d'app pendant un trait puis revenir ; avertissement mémoire. Attendu : aucun carreau manquant ni erreur GPU (repli natif), aucune fuite mémoire après retour au premier plan. Metal System Trace : plus de création d'ensemble de résidence par présentation.
 
@@ -1139,4 +1139,4 @@ RTI-A1 : assertions complémentaires d'absence et de libération du cache régio
 
 - 13/12/2026 — RTI-09 : ensemble de résidence persistant pour le trait en direct Metal, validé seulement quand son contenu change. Nouveaux contrôles RenderingChecks (tenue, retrait différé, capacité, bornage sans réserve) ; `ResidencyAging.swift` ajouté aux compilations pures, `MetalResidencyCache.swift` au typecheck arm64. Aucun test retiré. Tests physiques non exécutés.
 
-- 13/12/2026 — RTI-10 : ensemble de résidence persistant pour les sources du compositeur Metal, drawables via l'ensemble du `CAMetalLayer`, vidage sous permis en arrière-plan/pression. Aucun test retiré ; validation physique nécessaire.
+- 13/12/2026 — RTI-10 : ensemble de résidence persistant pour les sources du compositeur Metal et pour les facteurs de surligneur, drawables via l'ensemble du `CAMetalLayer`, vidage sous permis en arrière-plan/pression. Aucun test retiré ; validation physique nécessaire.

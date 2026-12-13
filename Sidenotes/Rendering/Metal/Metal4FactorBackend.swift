@@ -46,6 +46,9 @@ final class Metal4FactorBackend {
     private var coveragePipeline: (any MTLComputePipelineState)?
     private var coverageAppendPipeline: (any MTLComputePipelineState)?
     private var busy = false
+    /// RTI-10 : ensemble de résidence gardé d'un lot à l'autre (textures de facteurs, paquets,
+    /// couvertures) ; toutes appartiennent à l'app, aucun drawable. nil : ensemble neuf par lot.
+    private let residency: MetalResidencyCache?
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsFamily(.metal4),
@@ -68,6 +71,10 @@ final class Metal4FactorBackend {
         self.arguments = arguments
         self.pipeline = pipeline
         self.screenPipeline = screenPipeline
+        let residency = MetalResidencyCache(device: device, keepIdle: 4, capacity: 256)
+        self.residency = residency
+        // Chaque lot détient le permis GPU exclusif jusqu'au feedback.
+        if let residency { MetalResidencyTrim.register(residency) }
     }
 
     func makeTexture(width: Int, height: Int, storage: MTLStorageMode = .private) -> (any MTLTexture)? {
@@ -147,7 +154,7 @@ final class Metal4FactorBackend {
             operations: operations, vectors: vectors.map { .init(base:$0.base,output:$0.output,packet:$0.packet.buffer,coverage:$0.coverage?.texture) },
             vectorPipeline: vectorPipeline,
             vectorAppendPipeline: vectorAppendPipeline, coveragePipeline: coveragePipeline,
-            coverageAppendPipeline: coverageAppendPipeline))
+            coverageAppendPipeline: coverageAppendPipeline, residency: residency))
         try Task.checkCancellation()
         guard RenderEnergyScheduler.shared.maySubmit(permit) else { throw Failure.cancelled }
         let success: Bool = await withCheckedContinuation { continuation in
@@ -198,6 +205,7 @@ final class Metal4FactorBackend {
         let vectorAppendPipeline: (any MTLComputePipelineState)?
         let coveragePipeline: (any MTLComputePipelineState)?
         let coverageAppendPipeline: (any MTLComputePipelineState)?
+        let residency: MetalResidencyCache?
     }
     private struct Encoded: @unchecked Sendable {
         let residency: any MTLResidencySet
@@ -206,24 +214,33 @@ final class Metal4FactorBackend {
     @concurrent nonisolated private static func encode(_ job: EncodingJob) async throws -> Encoded {
         try Task.checkCancellation()
         // Les ressources restent détenues jusqu'à la confirmation GPU.
-        let residency = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+        var allocations: [any MTLAllocation] = []
         for operation in job.operations {
             for texture in [operation.base, operation.delta, operation.output] {
-                residency.addAllocation(texture)
-                if let buffer = texture.buffer { residency.addAllocation(buffer) }
+                allocations.append(texture)
+                if let buffer = texture.buffer { allocations.append(buffer) }
             }
         }
         for operation in job.vectors {
-            residency.addAllocation(operation.output)
-            if let buffer = operation.output.buffer { residency.addAllocation(buffer) }
+            allocations.append(operation.output)
+            if let buffer = operation.output.buffer { allocations.append(buffer) }
             if let base = operation.base {
-                residency.addAllocation(base)
-                if let buffer = base.buffer { residency.addAllocation(buffer) }
+                allocations.append(base)
+                if let buffer = base.buffer { allocations.append(buffer) }
             }
-            residency.addAllocation(operation.packet)
-            if let coverage = operation.coverage { residency.addAllocation(coverage) }
+            allocations.append(operation.packet)
+            if let coverage = operation.coverage { allocations.append(coverage) }
         }
-        residency.commit()
+        // RTI-10 : retrait sûr, chaque lot détient le permis GPU exclusif jusqu'au feedback.
+        let residency: any MTLResidencySet
+        if let cache = job.residency {
+            residency = cache.prepare(allocations)
+        } else {
+            let fresh = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+            for allocation in allocations { fresh.addAllocation(allocation) }
+            fresh.commit()
+            residency = fresh
+        }
         job.commandBuffer.beginCommandBuffer(allocator: job.allocator)
         job.commandBuffer.useResidencySet(residency)
         guard let encoder = job.commandBuffer.makeComputeCommandEncoder() else {
