@@ -52,5 +52,19 @@ final class MetalResidencyCache: @unchecked Sendable {
             return residency
         }
     }
+
+    /// Retire tout (arrière-plan, pression mémoire). Même contrat : aucune commande en vol.
+    func removeAll() {
+        lock.withLock {
+            let ids = aging.removeAll()
+            for id in ids {
+                if let allocation = held.removeValue(forKey: id) { residency.removeAllocation(allocation) }
+            }
+            if !ids.isEmpty {
+                residency.commit()
+                commitCount += 1
+            }
+        }
+    }
 }
 #endif

@@ -38,6 +38,12 @@ final class MetalAnnotationCompositor {
     private var maskClipPipeline: (any MTLRenderPipelineState)?
     private var pathErasePipeline: (any MTLRenderPipelineState)?
     private var factorBlendPipelines: [Int: any MTLRenderPipelineState] = [:]
+    /// RTI-10 : sources gardées résidentes d'une présentation à l'autre (au lieu d'un ensemble neuf
+    /// par image). Les drawables n'y entrent jamais : ils viennent de l'ensemble du `CAMetalLayer`.
+    /// nil si sa création échoue : retour à un ensemble neuf par soumission.
+    private let residency: MetalResidencyCache?
+    /// Compositeur déjà créé, sans jamais le créer (la sélection du moteur ne doit rien allouer).
+    private static weak var loaded: MetalAnnotationCompositor?
 
     private init?() {
         // Un premier geste opaque n'a pas besoin de compiler les
@@ -78,6 +84,21 @@ final class MetalAnnotationCompositor {
         self.arguments = arguments
         self.over = over
         self.erase = erase
+        self.residency = MetalResidencyCache(device: device, keepIdle: 4, capacity: 512)
+        Self.loaded = self
+    }
+
+    /// RTI-10 : arrière-plan ou pression mémoire. Libère les sources retenues par l'ensemble de
+    /// résidence persistant. Le permis GPU exclusif garantit qu'aucune commande du compositeur
+    /// n'est en vol (toutes attendent leur feedback avant de rendre le permis).
+    static func trimResidencyIfLoaded() {
+        guard let compositor = loaded, let residency = compositor.residency, residency.residentCount > 0 else { return }
+        Task { @MainActor in
+            let scheduler = RenderEnergyScheduler.shared
+            guard let permit = try? await scheduler.acquire(.interactive) else { return }
+            defer { scheduler.release(permit) }
+            residency.removeAll()
+        }
     }
 
     /// Le caller détient l'admission drawable jusqu'au reçu. L'attente
@@ -104,7 +125,10 @@ final class MetalAnnotationCompositor {
         let prepared = try preparePage(target:drawable.texture,size:size,clear:clear,items:items,
                                        liveColor:liveColor,pathErasure:pathErasure)
         defer { allocator.reset() }
-        let encoded = try await Self.encode(prepared.job)
+        var job = prepared.job
+        job.residency = residency
+        job.drawableResidency = layer.residencySet
+        let encoded = try await Self.encode(job)
         // L'encodage n'a pas soumis de travail. Réévaluer l'UI après
         // le changement d'exécuteur, immédiatement avant commit.
         try Task.checkCancellation()
@@ -210,7 +234,9 @@ final class MetalAnnotationCompositor {
         let prepared = try preparePage(target:target,size:size,clear:clear,items:items,
                                        liveColor:nil,pathErasure:nil)
         defer { allocator.reset() }
-        let encoded = try await Self.encode(prepared.job)
+        var job = prepared.job
+        job.residency = residency
+        let encoded = try await Self.encode(job)
         try Task.checkCancellation()
         guard stillCurrent(), scheduler.maySubmit(permit) else { throw Failure.obsolete }
         let ok: Bool = await withCheckedContinuation { continuation in
@@ -309,9 +335,10 @@ final class MetalAnnotationCompositor {
             guard let state = makePathErasePipeline() else { throw Failure.unavailable }
             pathState = state
         }
-        let job = EncodingJob(device: device, command: command, allocator: allocator, arguments: arguments,
+        var job = EncodingJob(device: device, command: command, allocator: allocator, arguments: arguments,
                               over: over, erase: erase, coverage: coverageState, colors: colorStorage?.buffer,
                               maskClip: maskState, pathErase: pathState, passes: encodedPasses)
+        job.residency = residency
         defer { allocator.reset() }
         let encoded = try await Self.encode(job)
         try Task.checkCancellation()
@@ -450,6 +477,10 @@ final class MetalAnnotationCompositor {
         var pathErase: (any MTLRenderPipelineState)? = nil
         var factorBlends: [Int: any MTLRenderPipelineState] = [:]
         let passes: [EncodingPass]
+        /// RTI-10 : ensemble persistant des sources (nil : ensemble neuf, chemin historique).
+        var residency: MetalResidencyCache? = nil
+        /// RTI-10 : drawables du `CAMetalLayer` cible ; les cibles ne passent alors pas par l'ensemble persistant.
+        var drawableResidency: (any MTLResidencySet)? = nil
     }
     private struct Encoded: @unchecked Sendable {
         let residency: any MTLResidencySet
@@ -457,22 +488,35 @@ final class MetalAnnotationCompositor {
 
     @concurrent nonisolated private static func encode(_ job: EncodingJob) async throws -> Encoded {
         try Task.checkCancellation()
-        let residency = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+        var allocations: [any MTLAllocation] = []
         for pass in job.passes {
-            residency.addAllocation(pass.target)
-            if let buffer = pass.target.buffer { residency.addAllocation(buffer) }
+            if job.drawableResidency == nil {
+                allocations.append(pass.target)
+                if let buffer = pass.target.buffer { allocations.append(buffer) }
+            }
             for item in pass.items {
                 if let texture = item.texture {
-                    residency.addAllocation(texture)
-                    if let buffer = texture.buffer { residency.addAllocation(buffer) }
+                    allocations.append(texture)
+                    if let buffer = texture.buffer { allocations.append(buffer) }
                 }
-                if let mask = item.mask { residency.addAllocation(mask) }
+                if let mask = item.mask { allocations.append(mask) }
             }
         }
-        if let colors = job.colors { residency.addAllocation(colors) }
-        residency.commit()
+        if let colors = job.colors { allocations.append(colors) }
+        // RTI-10 : retirer d'anciennes sources est sûr ici, car toute soumission du compositeur
+        // détient le permis GPU exclusif et attend son feedback avant de le rendre.
+        let residency: any MTLResidencySet
+        if let cache = job.residency {
+            residency = cache.prepare(allocations)
+        } else {
+            let fresh = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+            for allocation in allocations { fresh.addAllocation(allocation) }
+            fresh.commit()
+            residency = fresh
+        }
         job.command.beginCommandBuffer(allocator: job.allocator)
         job.command.useResidencySet(residency)
+        if let drawables = job.drawableResidency { job.command.useResidencySet(drawables) }
         for work in job.passes {
             let pass = MTL4RenderPassDescriptor()
             pass.colorAttachments[0].texture = work.target

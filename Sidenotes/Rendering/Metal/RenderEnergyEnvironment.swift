@@ -121,6 +121,9 @@ final class RenderEnergyEnvironment {
         MetalBufferPool.shared.setIdleLimit(next.idlePoolBytes)
         // RTI-08 : textures R8 du trait en direct au repos, vidées en arrière-plan et sous pression mémoire.
         LiveStrokeRenderer.setIdleSurfaceLimit(next.idlePoolBytes)
+        // RTI-10 : arrière-plan, pression mémoire ou marge critique : rendre les sources retenues
+        // par l'ensemble de résidence du compositeur (sans jamais le créer).
+        if next.idlePoolBytes == 0 { MetalAnnotationCompositor.trimResidencyIfLoaded() }
         RenderEnergyScheduler.shared.setEnvironmentAllowed(next.allowed)
         RenderEnergyScheduler.drawableAdmission.setEnvironmentAllowed(next.allowed)
         if profile != next {

@@ -177,7 +177,14 @@ Trait en direct sans allocation par image (`LiveStrokeRenderer`) :
 
 - un ensemble de résidence par geste (`MetalResidencyCache`) au lieu d'un ensemble neuf par image ; validé (`commit`) seulement si son contenu change. Avec les textures recyclées par RTI-08, une image de trait en régime établi ne crée ni ne valide aucun ensemble ;
 - tenue pure et testée (`ResidencyAging`) : un objet inutilisé plus de 2 soumissions est retiré, 64 objets au plus, jamais un objet nécessaire à la soumission en cours ; retrait sûr car chaque soumission du geste attend la fin GPU avant la suivante ;
-- non appliqué (volontairement) au compositeur et aux facteurs de surligneur : leurs cibles sont des surfaces d'affichage (`CAMetalDrawable`) qu'il ne faut pas retenir. Piste : l'ensemble de résidence propre à chaque `CAMetalLayer` (Metal 4), à prototyper et mesurer.
+- facteurs de surligneur (`Metal4FactorBackend`) : encore un ensemble par soumission (cibles à analyser).
+
+### Avancement — RTI-10 (13/12/2026, candidat) : ME-08 pour le compositeur
+
+- `MetalAnnotationCompositor` garde ses **sources** (tuiles d'encre, couvertures, masques, couleurs, cibles hors écran) dans un ensemble persistant (`MetalResidencyCache`, 512 objets, retrait après 4 présentations inutilisées) ;
+- les **drawables** n'y entrent jamais : la commande utilise l'ensemble de résidence propre au `CAMetalLayer` cible (`layer.residencySet`, Metal 4), donc aucune surface d'écran n'est retenue par l'app ;
+- retrait sûr : toute soumission du compositeur détient le permis GPU exclusif et attend son feedback avant de le rendre ;
+- arrière-plan, pression mémoire ou marge critique (`idlePoolBytes == 0`) : `trimResidencyIfLoaded()` vide l'ensemble sous permis, sans jamais créer le compositeur.
 
 ## 6. Mesurer
 
