@@ -254,6 +254,8 @@ require(straightSpline.count == 1, "straight line does not over-tessellate")
 require(LiveStrokeCadence.preferredFPS(metal: true, profileFPS: 60, displayFPS: 120) == 120, "Metal not limited by profile")
 require(LiveStrokeCadence.preferredFPS(metal: true, profileFPS: 120, displayFPS: 60) == 60, "display cap")
 require(LiveStrokeCadence.preferredFPS(metal: false, profileFPS: 60, displayFPS: 120) == 60, "Normal unchanged")
+require(LiveStrokeCadence.preferredFPS(metal: true, profileFPS: 60, displayFPS: 120, endurance: true) == 60, "RG-151 endurance respected by Metal")
+require(LiveStrokeCadence.preferredFPS(metal: true, profileFPS: 60, displayFPS: 120, endurance: false) == 120, "RG-151 balanced keeps 120 Hz Metal")
 print("PASS: RG-140 incremental cubic geometry and Metal cadence")
 
 

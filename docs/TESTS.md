@@ -33,7 +33,7 @@ SYN-01, SYN-02, SYN-05, PDF-01, COURS-01, COURS-05, RG-01 à RG-08, RG-13 à RG-
 ## 0. Tests automatiques (à chaque compilation)
 
 Fichier `tests/QualityChecks/main.swift`, sur le code partagé `Sidenotes/Services/QualitySupport.swift`
-(utilisé tel quel par l'app). Étape GitHub « Tester les fonctions Swift de fiabilité ».
+(utilisé tel quel par l'app). Étape GitHub « Tester les fonctions Swift de fiabilité » (compilée en `-O`, comme l'app, depuis le 13/12/2026).
 
 | ID | Ce qui est vérifié |
 |---|---|
@@ -43,7 +43,9 @@ Fichier `tests/QualityChecks/main.swift`, sur le code partagé `Sidenotes/Servic
 | AUTO-04 | Lissage du stylo : le trait déjà écrit ne bouge plus quand on continue ; début et pointe fixes ; 0 % = brut. |
 | AUTO-05 | « Gribouiller pour effacer » : vrais allers-retours reconnus ; écriture liée, rapide, « mmm », « lll », cercle, trait droit jamais. |
 | AUTO-06 | Réorganiser les couleurs en glissant : rien ne bouge sans glisser ; positions justes ; bornes. |
-| AUTO-07 | Mode cours à 1 Hz : bruit, exposition, bandes de moniteur, petit curseur et léger déplacement ignorés ; texte local sur thème constant reconnu ; deux observations cohérentes, reset et anti-doublon. |
+| AUTO-07 | Mode cours à 1 Hz : bruit, exposition, bandes de moniteur, petit curseur et léger déplacement ignorés ; texte local sur thème constant reconnu ; deux observations cohérentes, reset et anti-doublon. Depuis RG-152 : détails fins insensibles au décalage ligne par ligne d'une bande (amplitude 40 : aucun faux changement), un mot effacé de 10 px reste détecté. |
+| AUTO-23 | Moteur de prise automatique (`SlideCaptureEngine`, RG-152/153), scénarios simulés au format réel des empreintes : 3 diapos → 3 photos (4 tirages) ; prof qui passe ou reste devant une diapo déjà prise → aucune photo ; nouvelle diapo masquée → secours immédiat puis remplacé quand la vue se dégage (≤ 3 photos) ; prof qui ne part jamais → une seule photo, secours livré au changement suivant ; prof agité → budget de tentatives respecté ; bandes mobiles fortes (8 tirages) → aucune photo ; bandes sur la photo → reprises 3/7/15 s ; ligne ajoutée → prise ; écran noir → jamais pris ; diapo de 2 s prise, retour arrière sans doublon ; masque indisponible → aucun doublon livré ; jamais de photo avant stabilité, une seule prise en vol, échec = rien marqué comme pris. Cadence capteur (veille 5/4 i/s, recherche 10, chaleur 4/2, plages du format) et repère du masque Vision. |
+| AUTO-24 | Interface sobre (`InterfaceEnergy`, RG-151) : halos du fond pré-calculés fidèles au flou gaussien (pic, décroissance, bord), animations d'ambiance coupées en économie d'énergie / Réduire les animations / pendant un geste, pulsation d'attente bornée en profil sobre ; cadence Metal plafonnée à 60 i/s en profil Endurance (`RenderingChecks`). |
 | AUTO-14 | Photo demandée par le Mac : proposée à l'iPhone / l'iPad, jamais à l'appareil qui la demande, oubliée après 3 min ou une fois traitée, horloges un peu décalées tolérées. |
 | AUTO-15 | Trousseau indisponible (Mac sans compte développeur) : un secret (clé, jeton) reste en mémoire, jamais dans les préférences ; seul le signet du dossier de la bibliothèque va dans les préférences. Trousseau disponible : tout reste dans le trousseau. |
 | AUTO-16 | Partage avec le PC, côté Apple (`tests/ShareChecks`, CI macOS) : clés P-256, engagement, code à 6 chiffres, clé de jumelage, preuves, clé de session et trames AES-GCM identiques aux vecteurs communs ; rejeu, mauvais sens, trame modifiée et clé invalide refusés. |
@@ -304,7 +306,13 @@ Nécessite une clé IA (Réglages › IA).
 | COURS-09 | P2 | [iPad] Écrire pendant qu'une diapo arrive. | Le trait en cours n'est pas interrompu ; « Voir » emmène à la nouvelle fiche quand on veut. |
 | COURS-10 | P3 | iPad seul : Mode cours › Cet appareil filme. | Même fonctionnement sur l'iPad. |
 | COURS-11 | P3 | Mode cours › J'ai le PDF du prof. | Import du PDF ; le volet IA marche sur ces pages. |
-| COURS-12 | P2 | Mode cours continu pendant 2 h (vrai cours). | Batterie raisonnable (noter le % perdu) ; pas de chauffe excessive. |
+| COURS-12 | P2 | Mode cours continu pendant 2 h (vrai cours), iPhone posé, sans le toucher. | L'écran s'assombrit après 20 s et reste assombri ; l'iPhone ne se verrouille jamais ; toutes les diapos arrivent. Batterie : noter le % perdu (branché et non branché) ; pas de chauffe excessive (message « appareil trop chaud » absent). |
+| COURS-38 | P1 | Continu, une diapo déjà prise : passer devant l'écran, s'arrêter 30 s devant, repartir ; recommencer en se plaçant dans le faisceau du projecteur. | **Aucune nouvelle photo** pour une personne seule devant la diapo. Avec l'ombre portée du projecteur : noter si une photo supplémentaire apparaît (limite connue RG-152). |
+| COURS-39 | P1 | Rester devant l'écran, faire changer la diapo, rester 10 s, puis s'écarter. | Une photo de secours est prise tout de suite (marquée à vérifier) ; dès que la vue se dégage, elle est **remplacée** par une photo sans personne ; une seule diapo dans le carnet. |
+| COURS-40 | P1 | Rester devant la diapo masquée jusqu'au changement suivant. | Pas de rafale de photos pendant l'attente ; le secours est envoyé quand la diapo suivante arrive. |
+| COURS-41 | P2 | Écran LCD/OLED avec bandes visibles à l'aperçu ; écran noir ou transition entre deux diapos. | Bandes : aucune photo en double. Écran noir : jamais photographié. |
+| COURS-42 | P2 | Écran assombri : vérifier que l'aperçu est figé derrière le voile, puis toucher pour rallumer. | Rallumage immédiat, aperçu fluide ; les diapos changées pendant la veille ont bien été prises. |
+| COURS-43 | P2 | Pendant le cours : ouvrir une autre app qui filme (FaceTime) ou passer en Split View, puis revenir. | Message « Caméra en pause… » puis reprise automatique ; aucune photo perdue, aucun doublon. |
 | COURS-20 | P1 | ⋯ › Carnet › Mode cours… | Trois rôles : « Je photographie seulement », « Je photographie et j'écris », « J'écris, les diapos arrivent » (sur Mac : seulement le dernier). « Je photographie seulement » grise la page (elle se règle sur l'appareil qui écrit). |
 | COURS-21 | P1 | Changer Portrait / Paysage, 1 à 4 diapos, 16:9 / 4:3 / Portrait, Stylet / Clavier. Commencer le cours. | L'aperçu change à chaque choix. Nouvelle page : diapos à gauche (portrait) ou en haut (paysage), notes alignées à droite ou dessous, marges réduites ; « Diapo suivante » sur le premier cadre. |
 | COURS-22 | P1 | Une diapo : Grande, puis Compacte. | Grande : la diapo dans la moitié haute, les notes dessous. Compacte : cadre en haut à gauche, notes à côté puis sur toute la largeur. |
@@ -470,6 +478,11 @@ Nécessite une clé IA (Réglages › IA).
 
 | RG-26 | P1 | #40, interactions | Ouvrir options puis écrire au Pencil ; sélectionner objet puis écrire ; photo page clavier ; tableau actif et maintien ; appui long doigt sur page et déplacer pages. | Options fermées sans scroll/trait doigt, reprise GPen T, photo accessible, sélection texte intacte, coller au point/lien ouvrable, voisins animés. Vérification physique requise. |
 
+| RG-150 | P1 | 13/12/2026 | Mode cours avec vue complémentaire ou révision d'une photo, enregistrer, fermer et rouvrir le carnet. | L'avertissement de la diapo et ses fichiers de révision sont toujours là (test auto `testRG150CaptureMetadataSurvivesSaveAndOldFilesStayReadable`). |
+| RG-151 | P2 | 13/12/2026 | Fond de l'app, flou derrière la photo, clignement du compagnon, sablier de lecture en mode Metal + profil Endurance. | Même apparence qu'avant ; compagnon immobile en économie d'énergie ; écriture Metal à 60 i/s en Endurance, 120 sinon. |
+| RG-152 | P1 | 13/12/2026 | COURS-38 à 41. | Personne devant la diapo, bandes et écran noir ne déclenchent pas de photo ; une diapo masquée est remplacée dès qu'elle se dégage. |
+| RG-153 | P1 | 13/12/2026 | COURS-12, 42, 43. | Veille sans minuterie, aperçu figé, capteur ralenti ; reprise après interruption ; jamais de verrouillage. |
+| RG-154 | P1 | 13/12/2026 | RG-27 avec des photos de diapo : mettre une photo au premier plan, fermer et rouvrir. | L'ordre de superposition des photos est conservé (avant : perdu à la réouverture). |
 | RG-27 | P1 | #40, calques | Superposer tableau, photo, image et texte ; chaque action d'ordre, sélectionner/désélectionner, annuler/rétablir, fermer et rouvrir ; exporter. | Ordre cohérent au repos et PDF/PNG, objet supérieur sélectionné, pas de réordre à la simple sélection. Goodnotes garde le visuel en fond, encre éditable. Tests purs des 4 actions. |
 
 ## 25. Mac (MAC)
@@ -521,6 +534,7 @@ Une ligne par campagne (test rapide ou complète). Indiquer les **ID en échec**
 
 | Date | Modification |
 |---|---|
+| 13/12/2026 | RG-150 à RG-154 : AUTO-07 étendu, AUTO-23 (scénarios du moteur de prise), AUTO-24 (interface sobre), COURS-12 précisé, COURS-38 à 43, lignes RG-150 à 154, XCTest RG-150/154. Retrait des assertions de la sonde de visibilité RG-147 (sonde remplacée par le masque personne en direct). |
 | 09/12/2026 | 50 icônes de sciences (Horizons 2026) : ACC-15, AUTO-22 ; capture « horizons-icones-sciences » ajoutée à testHorizonsCollectionGallery. |
 | 09/12/2026 | Collection Horizons 2026 (validée par l'utilisateur le 09/12) : ACC-14 (formes de dossier), COU-04 (palettes), PAG-07 à PAG-09 (couvertures, étiquettes, PDF), AUTO-21 ; AUTO-10 adapté (Studio vérifié à sa place, ajouts Horizons en fin de liste). Audit énergétique du rendu : `docs/AUDIT_ENERGIE_RENDU.md` (mesures à mener selon son § 6, aucun test modifié). |
 | 07/12/2026 | RG-111–116 : mutations, encre, focus, durée de vie, catalogue incrémental et benchmark. |
@@ -1103,3 +1117,5 @@ RTI-A1 : assertions complémentaires d'absence et de libération du cache régio
 - RG-148 : module pur exact compilé Swift 6 Linux, 14 assertions réussies (cible réelle, autre écran, exposition, translation, couverture, refus de fusion ambiguë, provenance, coût de recherche, bandes progressives et bords ordinaires) + 2 assertions isolées géométriques réussies. QualityChecks ajoute aussi le verrou de compatibilité. XCTest `testRG148CompositeCopyPreservesAllMedia` et `testRG148FusionReceiptBindsIntent` ajoutés, non exécutés. Tester sur iPhone/iPad : orientation EXIF, écran lointain, mouvement autour, transition au déclenchement, photo entière si ambiguë, texte minimal et graphes, LCD/OLED/VRR/PWM, veille/thermique, notes, révision, copie/remappage, provenance, rejet de fusion et conservation des vues. Fusion expérimentale inactive avant autorisation et validation. Mesurer rappel/précision, lisibilité, latence, consommation (%/h), température, durée de capture, taux de refus de recadrage ; aucune valeur mesurée pour l’instant.
 
 - RG-149 : régression compilation du body de LectureCameraView. Vérification statique de la séquence des modificateurs avant/après réussie. Rejouer build IPA, build-for-testing et tests existants caméra/compagnon ; aucun test supprimé. Résultats Apple du nouveau SHA en attente.
+
+- 13/12/2026 — RG-150 à RG-154 (Claude) : QualityChecks complet compilé et exécuté sous Swift 6.2 Linux (22 groupes PASS, dont RG-151 et RG-152/153) ; robustesse vérifiée hors dépôt sur 25 tirages par scénario (une seule défaillance, due aux bandes, corrigée par la compensation ligne par ligne des détails puis rejouée). Sensibilité comparée avant/après : extraLine, mots effacés de 30, 16 et 10 px détectés à 100 % jusqu'à des bandes d'amplitude 60 ; faux changements sous bandes 40 : 5 % → 0 %. Pipeline AVFoundation/Vision, LectureCameraView et XCTest : compilation et exécution sur CI Apple uniquement. Sur appareil : COURS-12 et 38 à 43 indispensables (orientation réelle du masque Vision, ombre du prof, autonomie mesurée).

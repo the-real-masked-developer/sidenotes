@@ -91,8 +91,11 @@ enum LiveStrokeSpline {
 /// Cadence du seul aperçu GPU actif, pas de l'écran entier. Le système
 /// reste libre de choisir un rafraîchissement inférieur (ProMotion).
 enum LiveStrokeCadence {
-    static func preferredFPS(metal: Bool, profileFPS: Int, displayFPS: Int) -> Int {
-        max(1, min(metal ? 120 : profileFPS, displayFPS))
+    /// RG-151 : « Autonomie maximale » (endurance) est un choix explicite ; le
+    /// moteur Metal respecte alors la cadence du profil (60 i/s). Performance et
+    /// Équilibré gardent 120 i/s avec Metal pour la fluidité (RG-142).
+    static func preferredFPS(metal: Bool, profileFPS: Int, displayFPS: Int, endurance: Bool = false) -> Int {
+        max(1, min(metal && !endurance ? 120 : profileFPS, displayFPS))
     }
 
     /// Ne pas ajouter un intervalle écran si aucun lot récent n'a été

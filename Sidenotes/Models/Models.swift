@@ -421,6 +421,10 @@ extension SlidePhoto {
     private enum CodingKeys: String, CodingKey {
         case id, origin, width, aspect, text, ocrText, showText, quad, detectedQuad, enhance, version, notes, showNotes, diagram, rotation
         case textSize, notesSize, notesInBox, slot, slotFrameAspect, aiTranscription
+        // RG-150 : métadonnées de capture facultatives (RG-146/147/148) ; absentes des anciens fichiers.
+        case captureWarning, captureMediaID, captureMediaHistory, captureComposite
+        // RG-154 : ordre de superposition entre objets (#40) ; absent des anciens fichiers.
+        case layerOrder
     }
 
     init(from decoder: Decoder) throws {
@@ -451,6 +455,14 @@ extension SlidePhoto {
            ratio.isFinite, ratio > 0, slot != nil {
             slotFrameAspect = ratio
         }
+        // RG-150 : lecture tolérante ; une valeur illisible n'empêche jamais d'ouvrir la photo.
+        captureWarning = (try? c.decodeIfPresent(String.self, forKey: .captureWarning)) ?? nil
+        captureMediaID = (try? c.decodeIfPresent(UUID.self, forKey: .captureMediaID)) ?? nil
+        if let history = (try? c.decodeIfPresent([UUID].self, forKey: .captureMediaHistory)) ?? nil, !history.isEmpty {
+            captureMediaHistory = history
+        }
+        if (try? c.decodeIfPresent(Bool.self, forKey: .captureComposite)) == true { captureComposite = true }
+        layerOrder = (try? c.decodeIfPresent(Int.self, forKey: .layerOrder)) ?? nil
     }
 
     func encode(to encoder: Encoder) throws {
@@ -472,6 +484,12 @@ extension SlidePhoto {
         if slot != nil, let ratio = slotFrameAspect, ratio.isFinite, ratio > 0 {
             try c.encode(ratio, forKey: .slotFrameAspect)
         }
+        // RG-150 : écrites seulement si présentes ; un carnet sans révision garde exactement l'ancien JSON.
+        try c.encodeIfPresent(captureWarning, forKey: .captureWarning)
+        try c.encodeIfPresent(captureMediaID, forKey: .captureMediaID)
+        if let history = captureMediaHistory, !history.isEmpty { try c.encode(history, forKey: .captureMediaHistory) }
+        if captureComposite == true { try c.encode(true, forKey: .captureComposite) }
+        try c.encodeIfPresent(layerOrder, forKey: .layerOrder)
     }
 }
 

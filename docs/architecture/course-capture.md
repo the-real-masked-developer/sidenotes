@@ -1,4 +1,4 @@
-# Capture de cours — architecture RG-148
+# Capture de cours — architecture RG-148 / RG-152
 
 ## Invariants
 
@@ -10,8 +10,8 @@
 ## Cascade
 
 1. Acquisition du rectangle sur le flux AVFoundation, homographie, cible persistante.
-2. Signature luma/chroma/détails à 1 Hz ; validation géométrique Vision 4 s au repos (6 sous contrainte), 1 s si secours ; sonde visibilité opportuniste ~3 Hz uniquement avec secours et hors contrainte.
-3. Déclenchement secours ; paramètres d'exposition empiriques, mesure EXIF et bandes. Le capteur et la résolution de photo ne sont pas modifiés dans ce lot.
+2. Signature luma/chroma/détails à 1 Hz (2 Hz pendant la recherche d'une vue dégagée, hors contrainte) ; validation géométrique Vision 4 s au repos (6 sous contrainte), 1 s si secours. RG-152 : masque personne Vision (`.balanced`, même image, dilaté de 2 cellules) calculé seulement si la vue diffère de la dernière prise, avant la première prise ou pendant la recherche ; décision par `SlideCaptureEngine` (comparaison limitée aux cellules visibles, deux observations cohérentes, meilleure vue sur preuve du masque, budget et délais croissants, écran noir ignoré). La sonde de visibilité RG-147 est retirée.
+3. Déclenchement secours ; paramètres d'exposition empiriques, mesure EXIF et bandes. RG-153 : cadence du capteur 5 i/s écran assombri (10 en recherche, 4/2 sous chaleur), aperçu désactivé ; cadence d'origine écran visible et à l'arrêt. Résolution de photo inchangée.
 4. Redétection du rectangle sur photo, classement par gradients distribués sur la cible du flux, recherche dans quatre rotations. Repli uniquement sur contour réel et proximité géométrique forte ; plein cadre si incertain.
 5. Contrôle du cliché : segmentation, netteté et contraste sur les zones visibles, bande cohérente multi-échelle, détails 192×128, OCR local. Nouvelle preuve de contenu ou conservation distincte.
 6. Sélection avant insertion (voie compatible active). Révision après insertion et fusion ponctuelle sur récepteur compatible prévues derrière verrou explicite.

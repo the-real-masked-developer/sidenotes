@@ -5,7 +5,7 @@ import CoreGraphics
 
 final class Swift6MigrationTests: XCTestCase {
     func testM03CameraAnalysisRejectsOldEpochsWithoutStartingHardware() {
-        let pipeline = CameraCapturePipeline(onReady: { _, _ in }, onFrame: { _, _, _, _ in },
+        let pipeline = CameraCapturePipeline(onReady: { _, _ in }, onFrame: { _, _, _, _, _ in },
                                              onPhoto: { _, _ in })
         XCTAssertFalse(pipeline.accepts(generation: 0, epoch: 0))
         pipeline.setAnalysis(generation: 1, paused: false, continuous: true)
@@ -22,12 +22,17 @@ final class Swift6MigrationTests: XCTestCase {
         XCTAssertFalse(pipeline.accepts(generation: 1, epoch: 3))
         XCTAssertTrue(pipeline.accepts(generation: 2, epoch: 4))
         XCTAssertNil(pipeline.currentSignature(), "Nouvelle session : aucun résultat ancien")
+        // RG-152/153 : référence, recherche et orientation du masque n'invalident aucune analyse.
+        pipeline.setCourse(active: true, reference: [UInt8](repeating: 128, count: SlideChange.count * 7), seeking: true)
+        pipeline.setCaptureTurns(-1)
+        pipeline.setSensor(continuous: true, visible: false, seeking: true)
+        XCTAssertTrue(pipeline.accepts(generation: 2, epoch: 4))
     }
 
     func testM03CameraUnavailableCaptureReturnsOriginalRequest() async {
         let request = UUID()
         let received: Bool = await withCheckedContinuation { continuation in
-            let pipeline = CameraCapturePipeline(onReady: { _, _ in }, onFrame: { _, _, _, _ in },
+            let pipeline = CameraCapturePipeline(onReady: { _, _ in }, onFrame: { _, _, _, _, _ in },
                 onPhoto: { id, data in
                     continuation.resume(returning: id == request && data == nil)
                 })

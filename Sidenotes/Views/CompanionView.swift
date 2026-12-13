@@ -611,6 +611,11 @@ struct CompanionOverlay: View {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(Double.random(in: 3.5...7)))
                     guard !Task.isCancelled else { break }
+                    // RG-151 / ME-11 : pas d'animation d'ambiance hors scène active, avec
+                    // « Réduire les animations », en Mode économie d'énergie ou pendant un déplacement.
+                    guard InterfaceEnergyPolicy.ambientAnimationAllowed(
+                        active: scenePhase == .active, reduceMotion: reduceMotion,
+                        lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, gestureActive: dragging) else { continue }
                     withAnimation(.easeInOut(duration: 0.09)) { blink = true }
                     try? await Task.sleep(for: .milliseconds(130))
                     withAnimation(.easeInOut(duration: 0.12)) { blink = false }

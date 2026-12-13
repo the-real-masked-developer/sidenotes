@@ -115,7 +115,9 @@ def run_native(target, cache_dir, fresh=False):
     start = time.monotonic()
     compiled = fresh or not executable.is_file() or not os.access(executable, os.X_OK)
     if compiled:
-        subprocess.run(["xcrun", "swiftc", *swift_sources(target), "-o", str(executable)],
+        # -O pour les contrôles purs : même optimisation que l'app (scénarios RG-152 rapides).
+        optimize = ["-O"] if target == "quality" else []
+        subprocess.run(["xcrun", "swiftc", *optimize, *swift_sources(target), "-o", str(executable)],
                        cwd=ROOT, check=True)
     compile_seconds = time.monotonic() - start
     start = time.monotonic()

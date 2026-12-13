@@ -12,7 +12,7 @@ final class CameraService: NSObject, ObservableObject {
     @Published var zoom: CGFloat = 1               // facteur affiché (1× = objectif grand-angle)
     @Published var autoCapture = false {
         didSet {
-            if oldValue != autoCapture { stableSince = nil; stability = 0; automaticProgress = 0; changeConfirmation.reset(); updateCourseOpportunity() }
+            if oldValue != autoCapture { stableSince = nil; stability = 0; automaticProgress = 0; engine.forgetObservations(); syncCourseState() }
         }
     }
     @Published private(set) var automaticProgress: Double = 0
@@ -36,7 +36,6 @@ final class CameraService: NSObject, ObservableObject {
     private var courseAlternates: [(id: UUID, store: CourseDraftStore, assessment: CoursePhotoAssessment)] = []
     private var lastCourseAssessment: CoursePhotoAssessment?
     private var courseAttempts = 0
-    private var lastCourseAttempt: CFTimeInterval = 0
     private var pendingAutomatic = false
     private var pendingDraftStore: CourseDraftStore?
     private var pendingAutoCrop = true
@@ -55,8 +54,8 @@ final class CameraService: NSObject, ObservableObject {
         courseAlternates.removeAll() // les fichiers restent dans leur journal
         courseDraftStore = store
         hasPendingCoursePhoto = failedCourseDraft != nil
-        lastCourseAssessment = nil; recentAssessments.removeAll(); exposureProfile.reset(); shotSignature = nil; changeConfirmation.reset()
-        updateCourseOpportunity()
+        lastCourseAssessment = nil; recentAssessments.removeAll(); exposureProfile.reset(); engine.reset()
+        syncCourseState()
     }
     @Published private(set) var hasPendingCoursePhoto = false
     var detectionPaused = false {
@@ -72,9 +71,13 @@ final class CameraService: NSObject, ObservableObject {
     private var exposureProfile = CourseExposureProfile()
     private var pendingFrequency = 0
     private var recentAssessments: [CoursePhotoAssessment] = []
-    private var shotSignature: [UInt8]?
+    /// RG-152 : décision de prise (nouvelle diapo, meilleure vue, reprise), pure et testée.
+    private var engine = SlideCaptureEngine()
     private var observedSignature: [UInt8]?
-    private var changeConfirmation = SlideChange.Confirmation()
+    private var observedOcclusion: [UInt8]?
+    private var captureTurns: Int?
+    private var screenDimmed = false
+    private var sessionNotice: String?
     private lazy var pipeline: CameraCapturePipeline = CameraCapturePipeline(
         onReady: { [weak self] generation, limits in
             guard let self, self.wantsSession, self.sessionGeneration == generation else { return }
@@ -82,14 +85,14 @@ final class CameraService: NSObject, ObservableObject {
             if let limits { self.zoom = limits.clamp(limits.current) }
             self.setupRotationIfPossible()
         },
-        onFrame: { [weak self] generation, epoch, candidates, signature in
+        onFrame: { [weak self] generation, epoch, candidates, signature, occlusion in
             guard let self, self.pipeline.accepts(generation: generation, epoch: epoch) else { return }
-            self.handleLive(candidates, signature: signature)
+            self.handleLive(candidates, signature: signature, occlusion: occlusion)
         },
         onPhoto: { [weak self] request, data in self?.completeCapture(id: request, data: data) },
-        onOpportunity: { [weak self] generation, epoch in
-            guard let self, self.pipeline.acceptsOpportunity(generation: generation, epoch: epoch) else { return }
-            self.handleCourseOpportunity()
+        onStatus: { [weak self] generation, status in
+            guard let self, self.wantsSession, self.sessionGeneration == generation else { return }
+            self.handleSessionStatus(status)
         }
     )
     var session: AVCaptureSession { pipeline.session }
@@ -99,31 +102,60 @@ final class CameraService: NSObject, ObservableObject {
     private func updateAnalysis() {
         pipeline.setAnalysis(generation: sessionGeneration,
                              paused: detectionPaused || isZooming || !wantsSession, continuous: continuous)
-        updateCourseOpportunity()
+        syncCourseState()
     }
 
-    private func updateCourseOpportunity() {
-        pipeline.setOpportunity(continuous && autoCapture && courseDraft != nil &&
-                                courseDraft?.assessment?.metrics.usable != true && !isCapturing)
+    /// RG-152 : secours en attente → moteur → pipeline. Le masque personne en direct
+    /// et l'analyse à 2 Hz ne servent que si la capture auto attend une diapo.
+    private func syncCourseState() {
+        engine.updateFallback(courseDraft.map { current -> SlideCaptureEngine.Fallback in
+            guard let metrics = current.assessment?.metrics else {
+                // Qualité non mesurée : reprises espacées (RG-146), jamais de rafale.
+                return SlideCaptureEngine.Fallback(obscured: 0, stripes: 0, usable: false)
+            }
+            return SlideCaptureEngine.Fallback(obscured: metrics.obscured, stripes: metrics.stripes, usable: metrics.usable)
+        })
+        let active = continuous && autoCapture && wantsSession && !detectionPaused && !isCapturing
+        let seeking = active && engine.seeking
+        pipeline.setCourse(active: active, reference: engine.referenceSignature, seeking: seeking)
+        pipeline.setSensor(continuous: continuous && wantsSession, visible: !screenDimmed, seeking: seeking)
     }
 
-    private var courseOpportunityDelay: Double {
-        courseAttempts < 4 ? 2 : courseAttempts < 8 ? 5 : 12
+    /// RG-153 : écran assombri (veille du mode cours) → aperçu sans rendu, capteur
+    /// ralenti, gyroscope espacé. L'analyse et la capture automatique continuent.
+    func setScreenDimmed(_ dimmed: Bool) {
+        guard screenDimmed != dimmed else { return }
+        screenDimmed = dimmed
+        previewLayer?.connection?.isEnabled = !dimmed
+        if motion.isGyroActive { motion.gyroUpdateInterval = dimmed ? 0.25 : (continuous ? 0.1 : 1.0 / 30) }
+        syncCourseState()
     }
 
-    private func handleCourseOpportunity() {
-        guard continuous, autoCapture, wantsSession, !detectionPaused, !isZooming, !phoneMoving,
-              !isCapturing, courseAnchor != nil, courseDraft != nil,
-              courseDraft?.assessment?.metrics.usable != true,
-              CACurrentMediaTime() - lastCourseAttempt >= courseOpportunityDelay else { return }
-        capture(automatic: true, opportunity: true)
+    private func handleSessionStatus(_ status: CameraCapturePipeline.Status) {
+        switch status {
+        case .interrupted(let reason):
+            let notice: String
+            switch AVCaptureSession.InterruptionReason(rawValue: reason) {
+            case .videoDeviceInUseByAnotherClient?: notice = "Caméra utilisée par une autre app · reprise automatique ensuite."
+            case .videoDeviceNotAvailableWithMultipleForegroundApps?: notice = "Caméra en pause : passe Sidenotes en plein écran."
+            case .videoDeviceNotAvailableDueToSystemPressure?: notice = "Caméra en pause : appareil trop chaud · reprise automatique."
+            default: notice = "Caméra en pause · reprise automatique."
+            }
+            sessionNotice = notice
+            courseNotice = notice
+            resetTracking()
+        case .resumed:
+            if let notice = sessionNotice, courseNotice == notice { courseNotice = nil }
+            sessionNotice = nil
+        case .failed:
+            sessionNotice = "Caméra arrêtée par le système · quitte puis rouvre la caméra."
+            courseNotice = sessionNotice
+        }
     }
     // Les entrées de cycle de vie et le résultat photo sont traités sur le fil principal.
     private var wantsSession = false
     private var sessionGeneration: UInt64 = 0
     private var activePhotoID: UUID?
-    // Une diapo n'est reconnue comme prise qu'après remise d'une photo valide.
-    private var pendingShotSignature: [UInt8]?
     private var pendingTargetSignature: [UInt8]?
     private var pendingTargetQuad: Quad?
 
@@ -157,6 +189,7 @@ final class CameraService: NSObject, ObservableObject {
         if previewLayer !== layer {
             invalidateRotation()
             previewLayer = layer
+            if screenDimmed { layer.connection?.isEnabled = false }
         }
         setupRotationIfPossible()
     }
@@ -210,7 +243,8 @@ final class CameraService: NSObject, ObservableObject {
         isZooming = false
         resetTracking()
         activePhotoID = nil
-        pendingShotSignature = nil
+        // Une prise en vol n'aboutira plus : rien n'est marqué comme pris.
+        engine.captureEnded(success: false)
         zoomLimits = nil
         isCapturing = false
         motion.stopGyroUpdates()
@@ -225,7 +259,7 @@ final class CameraService: NSObject, ObservableObject {
 
     private func run() {
         if motion.isGyroAvailable, !motion.isGyroActive {
-            motion.gyroUpdateInterval = continuous ? 0.1 : 1.0 / 30
+            motion.gyroUpdateInterval = screenDimmed ? 0.25 : continuous ? 0.1 : 1.0 / 30
             motion.startGyroUpdates()
         }
         pipeline.start(generation: sessionGeneration)
@@ -256,7 +290,7 @@ final class CameraService: NSObject, ObservableObject {
 
     // MARK: Actions
 
-    func capture(automatic: Bool = false, opportunity: Bool = false) {
+    func capture(automatic: Bool = false, trigger: SlideCaptureEngine.Trigger? = nil) {
         guard wantsSession, !isCapturing, !isZooming, zoomLimits != nil else { return }
         if continuous && failedCourseDraft != nil && !flushCourseDraft() { return }
         if !automatic && continuous && !flushCourseDraft() { return }
@@ -267,18 +301,20 @@ final class CameraService: NSObject, ObservableObject {
         pendingAutomatic = automatic && continuous && courseDraftStore != nil && onCourseDraft != nil
         pendingDraftStore = pendingAutomatic ? courseDraftStore : nil
         pendingAutoCrop = courseAutoCrop
-        if pendingAutomatic { lastCourseAttempt = CACurrentMediaTime() }
         stableSince = nil
         stability = 0
         automaticProgress = 0
         let id = UUID()
         activePhotoID = id
-        pendingShotSignature = continuous && !opportunity ? observedSignature : nil
         pendingTargetSignature = continuous ? observedSignature : nil
         pendingTargetQuad = continuous ? courseAnchor : nil
-        changeConfirmation.reset()
+        if continuous {
+            // La vue (empreinte + masque) n'est retenue comme « prise » qu'après remise.
+            engine.captureBegan(trigger ?? .manual, signature: observedSignature, occlusion: observedOcclusion,
+                                time: CACurrentMediaTime())
+        }
         isCapturing = true
-        updateCourseOpportunity()
+        syncCourseState()
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelCapture ?? 90
         let frequency = pendingAutomatic && courseFrequency == 0 ? exposureProfile.select(retry: courseAttempts > 0) : courseFrequency
@@ -359,16 +395,16 @@ final class CameraService: NSObject, ObservableObject {
     private func resetTracking() {
         courseAnchor = nil
         tracked = nil; stableSince = nil; stability = 0; automaticProgress = 0; livePoints = nil
-        observedSignature = nil
-        changeConfirmation.reset()
+        observedSignature = nil; observedOcclusion = nil
+        engine.forgetObservations()
         pipeline.setQuad(nil)
     }
 
-    private func handleLive(_ candidates: [Quad], signature: [UInt8]?) {
+    private func handleLive(_ candidates: [Quad], signature: [UInt8]?, occlusion: [UInt8]? = nil) {
         guard wantsSession, !detectionPaused, !isZooming, zoomLimits != nil, let layer = previewLayer else { return }
         let now = CACurrentMediaTime()
         if continuous {
-            handleCourse(candidates, signature: signature, layer: layer, now: now)
+            handleCourse(candidates, signature: signature, occlusion: occlusion, layer: layer, now: now)
             return
         }
         guard !candidates.isEmpty else {
@@ -398,12 +434,10 @@ final class CameraService: NSObject, ObservableObject {
             if deviation < Self.still && !moving {
                 if stableSince == nil { stableSince = now }
             } else if continuous || deviation > Self.moved || moving {
-                changeConfirmation.reset()
                 stableSince = nil                                    // entre les deux : on garde le chrono
             }
         } else {
             tracked = quad
-            changeConfirmation.reset()
             stableSince = nil
         }
         stability = stableSince.map { min(1, (now - $0) / Self.stableDuration) } ?? 0
@@ -426,7 +460,7 @@ final class CameraService: NSObject, ObservableObject {
         }
     }
 
-    private func handleCourse(_ candidates: [Quad], signature: [UInt8]?,
+    private func handleCourse(_ candidates: [Quad], signature: [UInt8]?, occlusion: [UInt8]?,
                               layer: AVCaptureVideoPreviewLayer, now: CFTimeInterval) {
         if phoneMoving {
             target = nil
@@ -444,8 +478,11 @@ final class CameraService: NSObject, ObservableObject {
         }
         guard let selected = selected ?? (signature != nil ? courseAnchor : nil) else {
             // Ne jamais sauter sur le décor lors d'une occultation.
-            stableSince = nil; stability = 0; automaticProgress = 0
-            observedSignature = nil; changeConfirmation.reset(); livePoints = nil
+            stableSince = nil
+            if stability != 0 { stability = 0 }
+            if automaticProgress != 0 { automaticProgress = 0 }
+            if livePoints != nil { livePoints = nil }
+            observedSignature = nil; observedOcclusion = nil; engine.forgetObservations()
             return
         }
         if courseAnchor == nil {
@@ -457,26 +494,27 @@ final class CameraService: NSObject, ObservableObject {
         }
         let anchor = courseAnchor ?? selected
         pipeline.setQuad(anchor)
-        livePoints = anchor.points.map { layer.layerPointConverted(fromCaptureDevicePoint: $0) }
+        let turns = CourseSensorPolicy.quarterTurns(angle: Double(rotationCoordinator?.videoRotationAngleForHorizonLevelCapture ?? 90))
+        if turns != captureTurns { captureTurns = turns; pipeline.setCaptureTurns(turns) }
+        // RG-153 : publier seulement ce qui change (aucune invalidation SwiftUI au repos).
+        let points = anchor.points.map { layer.layerPointConverted(fromCaptureDevicePoint: $0) }
+        if livePoints != points { livePoints = points }
         if stableSince == nil { stableSince = now }
-        stability = stableSince.map { min(1, (now - $0) / Self.stableDuration) } ?? 0
+        let steady = stableSince.map { min(1, (now - $0) / Self.stableDuration) } ?? 0
+        if stability != steady { stability = steady }
         observedSignature = signature
-        guard autoCapture, !isCapturing else {
-            changeConfirmation.reset(); automaticProgress = 0
+        observedOcclusion = occlusion
+        // « Quand je veux » : aucune comparaison inutile (la dernière prise reste la référence).
+        guard autoCapture else {
+            engine.forgetObservations()
+            if automaticProgress != 0 { automaticProgress = 0 }
             return
         }
-        let confirmed = changeConfirmation.observe(signature, lastShot: shotSignature)
-        let liveSame = courseDraft != nil && signature.flatMap { sig in shotSignature.map { !SlideChange.differs($0, sig) } } == true
-        let first = shotSignature == nil && signature != nil
-        let retry = courseDraft != nil && liveSame &&
-            CoursePhotoIdentity.retryDelay(attempts: courseAttempts).map { now - lastCourseAttempt >= $0 } == true
-        // Une ouverture brève peut être manquée par la double confirmation.
-        // En présence d'un secours, saisir un changement opportuniste avec
-        // délai minimal ; l'identité est vérifiée sur la vraie photo ensuite.
-        let opportunity = courseDraft != nil && signature != nil && !liveSame &&
-            now - lastCourseAttempt >= courseOpportunityDelay
-        automaticProgress = (first || confirmed || retry || opportunity) ? stability : 0
-        if (first || confirmed || retry || opportunity), stability >= 1 { capture(automatic: true) }
+        let ready = !isCapturing && steady >= 1
+        let trigger = engine.observe(.init(time: now, signature: signature, occlusion: occlusion, ready: ready))
+        let progress = trigger != nil ? 1 : (!isCapturing && engine.confirming ? steady : 0)
+        if automaticProgress != progress { automaticProgress = progress }
+        if let trigger { capture(automatic: true, trigger: trigger) }
     }
 
     @discardableResult
@@ -543,7 +581,7 @@ final class CameraService: NSObject, ObservableObject {
         }
         fusionBase = nil
         hasPendingCoursePhoto = false
-        updateCourseOpportunity()
+        syncCourseState()
         return true
     }
 
@@ -556,18 +594,18 @@ final class CameraService: NSObject, ObservableObject {
                 // n'a confirmé sa prise en charge ; ne jamais changer de cible.
                 failedCourseDraft = (draft, store)
                 hasPendingCoursePhoto = true
-                if flushCourseDraft() {
-                    if let signature = pendingShotSignature { shotSignature = signature }
-                } else {
+                let delivered = flushCourseDraft()
+                engine.captureEnded(success: delivered)
+                if !delivered {
                     autoCapture = false
                     detectionPaused = true
                     courseNotice = "Photo non sauvegardée · réessaie sans quitter."
                 }
-                activePhotoID = nil; pendingShotSignature = nil; isCapturing = false
-                updateCourseOpportunity()
+                activePhotoID = nil; isCapturing = false
+                syncCourseState()
                 return
             }
-            let before = pendingShotSignature, targetReference = pendingTargetSignature, targetQuad = pendingTargetQuad
+            let targetReference = pendingTargetSignature, targetQuad = pendingTargetQuad
             Task { [weak self] in
                 let assessment = await Task.detached(priority: .userInitiated) {
                     CoursePhotoEvaluator.assess(data, liveReference: targetReference, liveAnchor: targetQuad)
@@ -581,12 +619,14 @@ final class CameraService: NSObject, ObservableObject {
                         self.exposureProfile.record(frequency: self.pendingFrequency, stripes: metrics.stripes,
                                                     reliable: actual && metrics.hasCrop && metrics.hasMask && metrics.obscured < 0.02)
                     }
-                    self.acceptCourseDraft(draft, store: store, assessment: assessment, signature: before)
+                    let recorded = self.acceptCourseDraft(draft, store: store, assessment: assessment)
+                    self.engine.captureEnded(success: recorded)
                 } else {
+                    self.engine.captureEnded(success: false)
                     self.courseNotice = "Photo de secours conservée dans le carnet de destination précédent."
                 }
-                self.activePhotoID = nil; self.pendingShotSignature = nil; self.isCapturing = false
-                self.updateCourseOpportunity()
+                self.activePhotoID = nil; self.isCapturing = false
+                self.syncCourseState()
             }
             return
         }
@@ -594,15 +634,10 @@ final class CameraService: NSObject, ObservableObject {
         // Le résultat est remis avant le signal de fin, pour que Terminer
         // ne ferme pas une session dont la dernière photo n'est pas encore remise.
         if pendingAutomatic && data == nil { courseNotice = "Capture impossible · nouvelle tentative si la diapo reste visible." }
-        if let data {
-            if let signature = pendingShotSignature {
-                shotSignature = signature
-            }
-            onPhoto?(data)
-        }
-        pendingShotSignature = nil
+        engine.captureEnded(success: data != nil)
+        if let data { onPhoto?(data) }
         isCapturing = false
-        updateCourseOpportunity()
+        syncCourseState()
     }
 
     /// Une prise provisoire peut rejoindre le carnet immédiatement. Les
@@ -617,8 +652,11 @@ final class CameraService: NSObject, ObservableObject {
         deliveredCourseMedia = current.draft.id
     }
 
+    /// true : la vue photographiée est prise en charge (diapo connue, secours
+    /// conservé ou doublon prouvé) ; false : rien n'est marqué comme pris.
+    @discardableResult
     private func acceptCourseDraft(_ raw: CourseCaptureDraft, store: CourseDraftStore,
-                                   assessment: CoursePhotoAssessment?, signature: [UInt8]?) {
+                                   assessment: CoursePhotoAssessment?) -> Bool {
         var draft = raw
         // Un contour ambigu reste entier pour ne pas couper de texte. Le récepteur
         // reçoit le cadre choisi en post-traitement avec l'original inchangé.
@@ -626,9 +664,9 @@ final class CameraService: NSObject, ObservableObject {
         draft.warning = assessment?.metrics.warning ?? (assessment == nil ? "Qualité non vérifiée : cliché de secours." : nil)
         do { try store.save(draft) } catch {
             courseNotice = "Qualité non enregistrée : original de secours conservé."
-            if !flushCourseDraft() { return }
+            if !flushCourseDraft() { return false }
             _ = onCourseDraft?(raw, store)
-            return
+            return false
         }
         if let current = courseDraft {
             let same = assessment.flatMap { next in current.assessment.map { next.same(as: $0) } } == true
@@ -645,7 +683,7 @@ final class CameraService: NSObject, ObservableObject {
                         draft.revision = CourseCaptureRevision(logicalID: logical, baseMediaID: media)
                         do { try store.save(draft) } catch {
                             courseNotice = "Meilleur original conservé · révision à réessayer"
-                            return
+                            return false
                         }
                     }
                     courseDraft = (draft, store, assessment)
@@ -664,17 +702,16 @@ final class CameraService: NSObject, ObservableObject {
                         courseAlternates.append((draft.id, store, assessment))
                     } catch { courseNotice = "Vue complémentaire conservée · vérifie la sauvegarde." }
                 } else { try? store.remove(draft.id) }
-                if let signature { shotSignature = signature }
                 if courseDraft?.assessment?.metrics.usable == true { flushCourseDraft() }
                 else { courseNotice = "Secours conservé · recherche d’une meilleure vue" }
-                return
+                return true
             }
             // Contenu distinct ou incertain : ne pas écraser la diapo précédente.
             if !flushCourseDraft() {
                 autoCapture = false
                 detectionPaused = true
                 courseNotice = "Deux originaux conservés · envoi à réessayer"
-                return
+                return false
             }
         }
         if let assessment, let newMask = assessment.mask, recentAssessments.contains(where: { previous in
@@ -683,15 +720,14 @@ final class CameraService: NSObject, ObservableObject {
                 CoursePhotoIdentity.retainsCoverage(old: newMask, new: oldMask)
         }) {
             try? store.remove(draft.id)
-            if let signature { shotSignature = signature }
-            return
+            return true
         }
         courseDraft = (draft, store, assessment)
         hasPendingCoursePhoto = true
         courseAttempts = 1
-        if let signature { shotSignature = signature }
         publishCoursePreviewIfPossible()
         if assessment?.metrics.usable == true { flushCourseDraft() }
         else { courseNotice = "Secours conservé · recherche d’une meilleure vue" }
+        return true
     }
 }

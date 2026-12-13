@@ -118,7 +118,8 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         let available = target?.coordinateView.window?.screen.maximumFramesPerSecond ?? 60
         let metal = metalPreview != nil
         let fps = Float(LiveStrokeCadence.preferredFPS(metal: metal,
-            profileFPS: energyProfile.previewFPS, displayFPS: available))
+            profileFPS: energyProfile.previewFPS, displayFPS: available,
+            endurance: energyProfile == .endurance))
         // Demander la cadence cible pendant les seules frames avec
         // des points nouveaux. iOS garde la décision ProMotion finale.
         link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
@@ -489,7 +490,10 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
             // de lui remettre le dernier lot. Cadence bornée à l'écran ;
             // le display link ne sert qu'à vider le lot restant.
             let now = CACurrentMediaTime()
-            let displayFPS = target?.coordinateView.window?.screen.maximumFramesPerSecond ?? 60
+            let screenFPS = target?.coordinateView.window?.screen.maximumFramesPerSecond ?? 60
+            // RG-151 : même plafond que le display link (60 i/s en Autonomie maximale).
+            let displayFPS = LiveStrokeCadence.preferredFPS(metal: true, profileFPS: energyProfile.previewFPS,
+                                                            displayFPS: screenFPS, endurance: energyProfile == .endurance)
             if metalPreview?.ready == true,
                LiveStrokeCadence.shouldOfferImmediately(now:now,last:lastMetalOfferTime,
                                                          displayFPS:displayFPS) {

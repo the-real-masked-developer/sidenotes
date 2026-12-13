@@ -525,7 +525,20 @@ struct LectureCameraView: View {
     /// Rognage automatique : seule la diapo est gardée ; sinon la photo entière.
     @AppStorage("lecture.autoCrop") private var autoCrop = true
     @AppStorage("lecture.antiFlickerHz") private var antiFlickerHz = 0
-    private let dimTimer = Timer.publish(every: 5, on: .main, in: .common).autoconnect()
+
+    /// RG-153 : la veille est programmée une seule fois après le dernier toucher
+    /// (aucune minuterie qui réveille l'app toutes les 5 s pendant tout le cours).
+    private struct DimSchedule: Equatable {
+        var lastTouch: Date
+        var manual: Bool
+        var blocked: Bool
+        var dimmed: Bool
+    }
+    /// Une erreur de stockage doit rester lisible, jamais masquée par la veille.
+    private var dimBlocked: Bool { direct?.hasUnsavedCapture == true || draftError != nil }
+    private var dimSchedule: DimSchedule {
+        DimSchedule(lastTouch: lastTouch, manual: manual, blocked: dimBlocked, dimmed: dimmed)
+    }
 
     var body: some View {
         cameraLifecycle
@@ -652,16 +665,20 @@ struct LectureCameraView: View {
 
     private var cameraStartup: some View {
         cameraContent
-        .onReceive(dimTimer) { _ in
-            // Une erreur de stockage doit rester lisible, jamais masquée par la veille.
-            if direct?.hasUnsavedCapture == true || draftError != nil { if dimmed { wake() }; return }
-            // Mode continu, 20 s sans toucher : écran très sombre (la caméra continue).
-            if !manual, !dimmed, Date().timeIntervalSince(lastTouch) > 20 {
-                withAnimation { dimmed = true }
-                UIScreen.main.brightness = 0.02
-            }
-        }
+        .task(id: dimSchedule) { await scheduleDim() }
+        .onChange(of: dimBlocked) { _, blocked in if blocked && dimmed { wake() } }
         .onAppear { startCamera() }
+    }
+
+    /// Mode continu, 20 s sans toucher : écran très sombre (la caméra continue).
+    private func scheduleDim() async {
+        guard !manual, !dimmed, !dimBlocked else { return }
+        let remaining = 20 - Date().timeIntervalSince(lastTouch)
+        if remaining > 0 {
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+        }
+        guard !manual, !dimmed, !dimBlocked else { return }
+        dim()
     }
 
     private var cameraPresentation: some View {
@@ -745,6 +762,8 @@ struct LectureCameraView: View {
                 if dimmed { wake() }
             } else if phase == .active && suspendedCamera && !finishing {
                 suspendedCamera = false
+                // Retour de l'arrière-plan : le verrouillage auto reste coupé pendant le cours.
+                UIApplication.shared.isIdleTimerDisabled = true
                 lastTouch = Date()
                 configureDraftJournal()
                 camera.start()
@@ -755,6 +774,7 @@ struct LectureCameraView: View {
         .onDisappear {
             camera.autoCapture = false
             camera.detectionPaused = true
+            camera.setScreenDimmed(false)
             camera.stop()
             camera.onCourseDraft = nil
             camera.onPhoto = nil
@@ -976,9 +996,18 @@ struct LectureCameraView: View {
         lastTouch = Date()
     }
 
+    private func dim() {
+        withAnimation { dimmed = true }
+        UIScreen.main.brightness = 0.02
+        // Aperçu sans rendu et capteur ralenti ; l'analyse des diapos continue.
+        camera.setScreenDimmed(true)
+    }
+
     private func wake() {
         withAnimation { dimmed = false }
         UIScreen.main.brightness = savedBrightness
+        camera.setScreenDimmed(false)
+        UIApplication.shared.isIdleTimerDisabled = true
         lastTouch = Date()
     }
 }

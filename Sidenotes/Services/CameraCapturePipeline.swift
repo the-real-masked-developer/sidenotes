@@ -1,14 +1,17 @@
 import AVFoundation
 import UIKit
 import CoreMotion
+import ImageIO
+import Vision
 import os
 
 /// Frontière AVFoundation : les objets Objective-C de capture ne sont pas
 /// Sendable. La conformité contrôlée manuellement ne concerne QUE ce propriétaire,
 /// jamais CameraService, le modèle, ou les objets UI.
 /// Invariants : toutes les mutations session/device/outputs et la table des
-/// photos appartiennent à sessionQueue ; lastDetection à videoQueue ;
-/// état d'analyse sous verrou. Les callbacks ne transportent que des valeurs.
+/// photos appartiennent à sessionQueue ; lastDetection et la requête Vision du
+/// masque personne à videoQueue ; état d'analyse sous verrou. Les callbacks ne
+/// transportent que des valeurs.
 /// La référence session immuable est partagée avec AVCaptureVideoPreviewLayer
 /// (usage documenté AVFoundation), aucune mutation de session depuis l'UI.
 final class CameraCapturePipeline: NSObject, @unchecked Sendable {
@@ -46,7 +49,20 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
         var continuous = false
         var quad: Quad?
         var signature: [UInt8]?
-        var opportunity = false
+        // RG-152 : la capture auto attend une diapo ; dernière prise et recherche
+        // d'une vue dégagée décident seules du calcul du masque personne en direct.
+        var courseActive = false
+        var reference: [UInt8]?
+        var seeking = false
+        var quarterTurns = 1
+        var lastFrame: CFTimeInterval = 0
+    }
+
+    /// RG-153 : événements de session remontés à l'interface (valeurs seulement).
+    enum Status: Sendable, Equatable {
+        case interrupted(reason: Int)
+        case resumed
+        case failed
     }
 
     let session = AVCaptureSession()
@@ -63,25 +79,47 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
     private var lastDetection: CFTimeInterval = 0
     private var lastContourCheck: CFTimeInterval = 0
     private var contourEpoch: UInt64?
-    private var lastVisibilityCheck: CFTimeInterval = 0
-    private var visibilityEpoch: UInt64?
-    private var visibilityReference: [UInt8]?
-    private var visibilityStreak = 0
+    // Masque personne (videoQueue) : requête réutilisée, modèle chargé une seule fois.
+    private let personRequest: VNGeneratePersonSegmentationRequest = {
+        let request = VNGeneratePersonSegmentationRequest()
+        request.qualityLevel = .balanced
+        request.outputPixelFormat = kCVPixelFormatType_OneComponent8
+        return request
+    }()
+    private let personHandler = VNSequenceRequestHandler()
+    // Cadence capteur et reprise de session (sessionQueue).
+    private var wantsRunning = false
+    private var sensorContinuous = false
+    private var sensorVisible = true
+    private var sensorSeeking = false
+    private var pressureLevel = 0
+    private var appliedFrameRate: Double?
+    private var interrupted = false
+    private var restartAttempts = 0
+    private var watchdogScheduled = false
+    private var pressureObservation: NSKeyValueObservation?
+    private var sessionObservers: [NSObjectProtocol] = []
     private let analysis = OSAllocatedUnfairLock(initialState: Analysis())
     private let onReady: @MainActor @Sendable (UInt64, ZoomLimits?) -> Void
-    private let onFrame: @MainActor @Sendable (UInt64, UInt64, [Quad], [UInt8]?) -> Void
+    private let onFrame: @MainActor @Sendable (UInt64, UInt64, [Quad], [UInt8]?, [UInt8]?) -> Void
     private let onPhoto: @MainActor @Sendable (UUID, Data?) -> Void
-    private let onOpportunity: @MainActor @Sendable (UInt64, UInt64) -> Void
+    private let onStatus: @MainActor @Sendable (UInt64, Status) -> Void
 
     init(onReady: @escaping @MainActor @Sendable (UInt64, ZoomLimits?) -> Void,
-         onFrame: @escaping @MainActor @Sendable (UInt64, UInt64, [Quad], [UInt8]?) -> Void,
+         onFrame: @escaping @MainActor @Sendable (UInt64, UInt64, [Quad], [UInt8]?, [UInt8]?) -> Void,
          onPhoto: @escaping @MainActor @Sendable (UUID, Data?) -> Void,
-         onOpportunity: @escaping @MainActor @Sendable (UInt64, UInt64) -> Void = { _, _ in }) {
+         onStatus: @escaping @MainActor @Sendable (UInt64, Status) -> Void = { _, _ in }) {
         self.onReady = onReady
         self.onFrame = onFrame
         self.onPhoto = onPhoto
-        self.onOpportunity = onOpportunity
+        self.onStatus = onStatus
         super.init()
+        observeSession()
+    }
+
+    deinit {
+        sessionObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        pressureObservation?.invalidate()
     }
 
     func setAnalysis(generation: UInt64, paused: Bool, continuous: Bool) {
@@ -91,7 +129,6 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
             if state.generation != generation || state.continuous != continuous || state.paused != paused {
                 state.quad = nil
                 state.signature = nil
-                state.opportunity = false
             }
             state.generation = generation
             state.paused = paused
@@ -110,13 +147,28 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
             state.quad = quad; state.signature = nil; state.epoch &+= 1
         }
     }
-    func acceptsOpportunity(generation: UInt64, epoch: UInt64) -> Bool {
-        analysis.withLock { !$0.paused && $0.opportunity && $0.generation == generation && $0.epoch == epoch }
+    /// RG-152 : dernière prise (référence) et recherche d'une vue dégagée.
+    func setCourse(active: Bool, reference: [UInt8]?, seeking: Bool) {
+        analysis.withLock { state in
+            state.courseActive = active
+            state.reference = active ? reference : nil
+            state.seeking = active && seeking
+        }
     }
-    func setOpportunity(_ active: Bool) {
-        analysis.withLock { state in state.opportunity = active && !state.paused && state.continuous }
+    /// Quarts de tour horaires qui redressent l'image (orientation du masque Vision).
+    func setCaptureTurns(_ turns: Int) {
+        analysis.withLock { $0.quarterTurns = ((turns % 4) + 4) % 4 }
     }
     func currentSignature() -> [UInt8]? { analysis.withLock { $0.signature } }
+
+    /// RG-153 : cadence du capteur. Mode cours seulement ; ailleurs, cadence d'origine.
+    func setSensor(continuous: Bool, visible: Bool, seeking: Bool) {
+        sessionQueue.async { [self] in
+            guard sensorContinuous != continuous || sensorVisible != visible || sensorSeeking != seeking else { return }
+            sensorContinuous = continuous; sensorVisible = visible; sensorSeeking = seeking
+            applySensorRate()
+        }
+    }
 
     func start(generation: UInt64) {
         sessionQueue.async { [self] in
@@ -124,7 +176,11 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
             guard analysis.withLock({ $0.generation == generation }) else { return }
             if !configured { configure() }
             guard analysis.withLock({ $0.generation == generation }) else { return }
+            wantsRunning = true
+            restartAttempts = 0
             if configured, !session.isRunning { session.startRunning() }
+            applySensorRate()
+            scheduleWatchdog()
             let limits: ZoomLimits? = session.isRunning ? device.map {
                 ZoomLimits(minimum: $0.minAvailableVideoZoomFactor,
                            maximum: min($0.maxAvailableVideoZoomFactor, wideFactor * 15),
@@ -139,10 +195,131 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
 
     func stop() {
         sessionQueue.async { [self] in
+            wantsRunning = false
             photoRequests.removeAll()
             restoreCourseExposure()
+            // Le périphérique est partagé : rendre sa cadence d'origine aux autres écrans.
+            sensorContinuous = false
+            applySensorRate()
             if session.isRunning { session.stopRunning() }
         }
+    }
+
+    // MARK: RG-153 — cadence capteur, pression système, interruptions
+
+    private func applySensorRate() {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
+        guard configured, let device else { return }
+        let ranges = device.activeFormat.videoSupportedFrameRateRanges
+        let wanted = sensorContinuous
+            ? CourseSensorPolicy.frameRate(visible: sensorVisible, seeking: sensorSeeking, pressure: pressureLevel,
+                                           lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
+            : nil
+        let target = wanted.flatMap { fps in
+            CourseSensorPolicy.clamp(fps, ranges: ranges.map { $0.minFrameRate...$0.maxFrameRate })
+        }
+        guard target != appliedFrameRate, (try? device.lockForConfiguration()) != nil else { return }
+        if let target, let range = ranges.first(where: { $0.minFrameRate <= target && target <= $0.maxFrameRate }) {
+            // Valeurs exactes de la plage aux bornes : aucune exception de plage.
+            let duration = target >= range.maxFrameRate ? range.minFrameDuration
+                : target <= range.minFrameRate ? range.maxFrameDuration
+                : CMTime(value: 1, timescale: CMTimeScale(target.rounded()))
+            // Ordre qui garde toujours min ≤ max pendant le changement.
+            if CMTimeCompare(duration, device.activeVideoMaxFrameDuration) > 0 {
+                device.activeVideoMaxFrameDuration = duration
+                device.activeVideoMinFrameDuration = duration
+            } else {
+                device.activeVideoMinFrameDuration = duration
+                device.activeVideoMaxFrameDuration = duration
+            }
+            appliedFrameRate = target
+        } else {
+            // kCMTimeInvalid : cadence d'origine du format actif.
+            device.activeVideoMinFrameDuration = .invalid
+            device.activeVideoMaxFrameDuration = .invalid
+            appliedFrameRate = nil
+        }
+        device.unlockForConfiguration()
+    }
+
+    private static func pressure(_ level: AVCaptureDevice.SystemPressureState.Level) -> Int {
+        switch level {
+        case .nominal: return 0
+        case .fair: return 1
+        case .serious: return 2
+        case .critical: return 3
+        case .shutdown: return 4
+        default: return 0
+        }
+    }
+
+    private func observeSession() {
+        let center = NotificationCenter.default
+        sessionObservers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification,
+                                                   object: session, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.sessionQueue.async { [self] in self.recoverSession() }
+        })
+        sessionObservers.append(center.addObserver(forName: AVCaptureSession.wasInterruptedNotification,
+                                                   object: session, queue: nil) { [weak self] note in
+            let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? NSNumber)?.intValue ?? 0
+            guard let self else { return }
+            self.sessionQueue.async { [self] in
+                self.interrupted = true
+                self.notify(.interrupted(reason: reason))
+            }
+        })
+        sessionObservers.append(center.addObserver(forName: AVCaptureSession.interruptionEndedNotification,
+                                                   object: session, queue: nil) { [weak self] _ in
+            guard let self else { return }
+            self.sessionQueue.async { [self] in
+                self.interrupted = false
+                self.restartAttempts = 0
+                self.notify(.resumed)
+            }
+        })
+    }
+
+    private func notify(_ status: Status) {
+        let generation = analysis.withLock { $0.generation }
+        let callback = onStatus
+        DispatchQueue.main.async { callback(generation, status) }
+    }
+
+    /// Erreur d'exécution (services média réinitialisés…) : relancer la session,
+    /// au plus trois fois avec un délai croissant, sans jamais toucher aux photos.
+    private func recoverSession() {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
+        guard wantsRunning, configured else { return }
+        restartAttempts += 1
+        guard restartAttempts <= 3 else {
+            if restartAttempts == 4 { notify(.failed) } // un seul message, pas toutes les 15 s
+            return
+        }
+        sessionQueue.asyncAfter(deadline: .now() + Double(restartAttempts)) { [self] in
+            guard wantsRunning, configured, !interrupted, !session.isRunning else { return }
+            session.startRunning()
+            if session.isRunning { notify(.resumed) }
+        }
+    }
+
+    /// Filet de sécurité d'un cours de plusieurs heures : session arrêtée sans
+    /// interruption signalée (aucune image depuis 20 s) → relance.
+    private func scheduleWatchdog() {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
+        guard !watchdogScheduled else { return }
+        watchdogScheduled = true
+        sessionQueue.asyncAfter(deadline: .now() + 15) { [weak self] in self?.watchdog() }
+    }
+
+    private func watchdog() {
+        dispatchPrecondition(condition: .onQueue(sessionQueue))
+        watchdogScheduled = false
+        guard wantsRunning, configured else { return }
+        let silence = CACurrentMediaTime() - analysis.withLock { $0.lastFrame }
+        if silence < 5 { restartAttempts = 0 }
+        if silence > 20, !interrupted, !session.isRunning { recoverSession() }
+        scheduleWatchdog()
     }
 
     private func configure() {
@@ -175,6 +352,16 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
             device.setExposureTargetBias(-0.3, completionHandler: nil)
             device.videoZoomFactor = wideFactor
             device.unlockForConfiguration()
+        }
+        // Chaleur : la cadence du capteur baisse avant que le système ne coupe la caméra.
+        pressureObservation = device.observe(\.systemPressureState, options: [.initial, .new]) { [weak self] device, _ in
+            let level = Self.pressure(device.systemPressureState.level)
+            guard let self else { return }
+            self.sessionQueue.async { [self] in
+                guard self.pressureLevel != level else { return }
+                self.pressureLevel = level
+                self.applySensorRate()
+            }
         }
 
         if session.canAddOutput(photoOutput) {
@@ -309,39 +496,24 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
 extension CameraCapturePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         dispatchPrecondition(condition: .onQueue(videoQueue))
-        let state = analysis.withLock { $0 }
-        guard !state.paused else { return }
         let now = CACurrentMediaTime()
-        let interval = state.continuous ? SlideChange.analysisInterval : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.125 : 0.066)
-        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        // Sonde de 384 pixels à ~3 Hz uniquement si un secours attend une
-        // meilleure vue. La détection complète reste strictement à 1 Hz.
-        if state.opportunity, let quad = state.quad, !ProcessInfo.processInfo.isLowPowerModeEnabled,
-           ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical {
-            if visibilityEpoch != state.epoch { visibilityEpoch = state.epoch; visibilityReference = nil; visibilityStreak = 0 }
-            if now - lastVisibilityCheck >= 0.33 {
-                lastVisibilityCheck = now
-                if let sample = Self.visibilitySample(buffer, quad: quad) {
-                    if let reference = visibilityReference, CourseVisibilityProbe.significant(reference, sample) {
-                        visibilityStreak += 1
-                        if visibilityStreak >= 2 {
-                            visibilityReference = sample; visibilityStreak = 0
-                            let callback = onOpportunity
-                            DispatchQueue.main.async { callback(state.generation, state.epoch) }
-                        }
-                    } else {
-                        if visibilityReference == nil { visibilityReference = sample }
-                        visibilityStreak = 0
-                    }
-                }
-            }
-        } else { visibilityReference = nil; visibilityStreak = 0 }
-        guard now - lastDetection > interval else { return }
-        lastDetection = now
+        let state = analysis.withLock { current -> Analysis in
+            current.lastFrame = now
+            return current
+        }
+        guard !state.paused else { return }
         let constrained = ProcessInfo.processInfo.isLowPowerModeEnabled ||
             ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical
+        // Mode cours : 1 Hz, 2 Hz seulement pendant la recherche d'une vue dégagée (RG-152).
+        let interval = state.continuous
+            ? SlideCaptureEngine.analysisInterval(seeking: state.seeking, constrained: constrained)
+            : (ProcessInfo.processInfo.isLowPowerModeEnabled ? 0.125 : 0.066)
+        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        // Tolérance d'une centaine de microsecondes : capteur ralenti (5 i/s) sans image sautée.
+        guard now - lastDetection >= interval - 0.01 else { return }
+        lastDetection = now
         let contourInterval = CourseWorkPolicy.contourInterval(locked: state.quad != nil,
-                                                               seekingBetterView: state.opportunity, constrained: constrained)
+                                                               seekingBetterView: state.seeking, constrained: constrained)
         let checkContour = !state.continuous || state.quad == nil || contourEpoch != state.epoch || now-lastContourCheck >= contourInterval
         let candidates: [Quad]
         if checkContour {
@@ -355,7 +527,14 @@ extension CameraCapturePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
            (candidates.isEmpty || candidates.contains(where: { CourseTargetGeometry.matches($0.points, anchor: quad.points) })) {
             signature = Self.signature(buffer, quad: quad)
         }
-        let observedSignature = signature
+        // RG-152 : masque personne de la MÊME image, seulement quand il peut servir :
+        // vue différente de la dernière prise, première diapo, ou secours masqué.
+        var occlusion: [UInt8]?
+        if state.continuous, state.courseActive, let quad = state.quad, let signature,
+           state.seeking || state.reference.map({ SlideVisibility.mayHideSomeone($0, signature) }) ?? !SlideVisibility.isBlank(signature) {
+            occlusion = personMask(buffer, quad: quad, turns: state.quarterTurns)
+        }
+        let observedSignature = signature, observedOcclusion = occlusion
         analysis.withLock { current in
             if current.generation == state.generation && current.epoch == state.epoch {
                 current.signature = observedSignature
@@ -363,28 +542,44 @@ extension CameraCapturePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
         }
         guard accepts(generation: state.generation, epoch: state.epoch) else { return }
         let callback = onFrame
-        DispatchQueue.main.async { callback(state.generation, state.epoch, candidates, observedSignature) }
+        DispatchQueue.main.async { callback(state.generation, state.epoch, candidates, observedSignature, observedOcclusion) }
     }
 
-    private static func visibilitySample(_ buffer: CVPixelBuffer, quad: Quad) -> [UInt8]? {
-        guard CVPixelBufferGetPlaneCount(buffer) > 0,
-              let projection = CourseTargetGeometry.Projection(quad.points) else { return nil }
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
-        let w = CVPixelBufferGetWidthOfPlane(buffer, 0), h = CVPixelBufferGetHeightOfPlane(buffer, 0)
-        let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-        guard w > 8, h > 8 else { return nil }
-        let px = base.assumingMemoryBound(to: UInt8.self)
-        let gw = CourseVisibilityProbe.width, gh = CourseVisibilityProbe.height
-        var result = [UInt8](repeating: 0, count: CourseVisibilityProbe.count)
-        for y in 0..<gh { for x in 0..<gw {
-            let p = projection.point(u: (CGFloat(x)+0.5)/CGFloat(gw), v: (CGFloat(y)+0.5)/CGFloat(gh))
-            guard p.x.isFinite, p.y.isFinite else { return nil }
-            let sx = min(w-1, max(0, Int(p.x*CGFloat(w)))), sy = min(h-1, max(0, Int(p.y*CGFloat(h))))
-            result[y*gw+x] = px[sy*row+sx]
-        } }
-        return result
+    /// Masque 96 × 64 (1 = personne) aux centres des cellules de l'empreinte.
+    /// Vision travaille sur l'image redressée : les points de la mémoire tampon
+    /// sont tournés vers ce repère. nil si Vision échoue (repli RG-143).
+    private func personMask(_ buffer: CVPixelBuffer, quad: Quad, turns: Int) -> [UInt8]? {
+        dispatchPrecondition(condition: .onQueue(videoQueue))
+        guard let projection = CourseTargetGeometry.Projection(quad.points) else { return nil }
+        let orientations: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+        do {
+            try personHandler.perform([personRequest], on: buffer, orientation: orientations[((turns % 4) + 4) % 4])
+        } catch { return nil }
+        guard let mask = personRequest.results?.first?.pixelBuffer else { return nil }
+        CVPixelBufferLockBaseAddress(mask, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(mask) else { return nil }
+        let mw = CVPixelBufferGetWidth(mask), mh = CVPixelBufferGetHeight(mask), row = CVPixelBufferGetBytesPerRow(mask)
+        guard mw > 0, mh > 0 else { return nil }
+        // Masque rendu dans le sens de la mémoire tampon (proportions identiques) : aucune rotation.
+        let landscapeBuffer = CVPixelBufferGetWidth(buffer) >= CVPixelBufferGetHeight(buffer)
+        let mapping = turns % 2 == 1 && landscapeBuffer == (mw >= mh) ? 0 : turns
+        let p = base.assumingMemoryBound(to: UInt8.self)
+        let gw = SlideChange.width, gh = SlideChange.height
+        var raw = [UInt8](repeating: 0, count: SlideChange.count)
+        for y in 0..<gh {
+            let v = 0.025 + 0.95 * (CGFloat(y) + 0.5) / CGFloat(gh)
+            for x in 0..<gw {
+                let point = projection.point(u: 0.025 + 0.95 * (CGFloat(x) + 0.5) / CGFloat(gw), v: v)
+                guard point.x.isFinite, point.y.isFinite else { return nil }
+                let upright = CourseSensorPolicy.uprightPoint(x: Double(point.x), y: Double(point.y), turns: mapping)
+                let sx = min(mw - 1, max(0, Int(upright.x * Double(mw))))
+                let sy = min(mh - 1, max(0, Int(upright.y * Double(mh))))
+                raw[y * gw + x] = p[sy * row + sx] >= 100 ? 1 : 0
+            }
+        }
+        // Bords incertains (cheveux, mains, flou de bougé) : deux cellules de marge.
+        return SlideVisibility.dilated(raw, radius: 2)
     }
 
     /// Échantillonnage surfacique 96 × 64, à l'intérieur du quadrilatère suivi.

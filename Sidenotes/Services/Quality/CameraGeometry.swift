@@ -396,39 +396,45 @@ enum CourseDetailEvidence {
         let lhs = highPass(a), rhs = highPass(b)
         let offsets = [0, -2, 2, -1, 1]
         let tile = 12, cols = (w+tile-1)/tile
+        // RG-152 : une bande de rafraîchissement crée, dans chaque cellule, un dégradé
+        // vertical : toute une ligne de détails est décalée de la même valeur. On retire
+        // ce décalage (médiane de la ligne, dominée par le fond) avant de compter.
+        var histogram = [Int](repeating: 0, count: 81)
         for dy in offsets { for dx in offsets {
             var regions = [Int](repeating: 0, count: cols*((h+tile-1)/tile))
-            for y in 2..<(h-2) { for x in 2..<(w-2) {
-                let ai = (y/2)*SlideChange.width+x/2
-                let bi = ((y+dy)/2)*SlideChange.width+(x+dx)/2
-                if maskA?[ai] == 1 || maskB?[bi] == 1 { continue }
-                let v = lhs[y*w+x], u = rhs[(y+dy)*w+x+dx]
-                if max(abs(v),abs(u)) >= 15 && abs(v-u) >= 20 {
-                    regions[(y/tile)*cols+x/tile] += 1
+            for y in 2..<(h-2) {
+                for i in histogram.indices { histogram[i] = 0 }
+                var visible = 0
+                for x in 2..<(w-2) {
+                    let ai = (y/2)*SlideChange.width+x/2
+                    let bi = ((y+dy)/2)*SlideChange.width+(x+dx)/2
+                    if maskA?[ai] == 1 || maskB?[bi] == 1 { continue }
+                    histogram[max(-40, min(40, lhs[y*w+x] - rhs[(y+dy)*w+x+dx])) + 40] += 1
+                    visible += 1
                 }
-            } }
+                guard visible > 0 else { continue }
+                var offset = 0
+                if visible >= 24 {
+                    var sum = 0
+                    for i in histogram.indices {
+                        sum += histogram[i]
+                        if sum * 2 > visible { offset = i - 40; break }
+                    }
+                }
+                for x in 2..<(w-2) {
+                    let ai = (y/2)*SlideChange.width+x/2
+                    let bi = ((y+dy)/2)*SlideChange.width+(x+dx)/2
+                    if maskA?[ai] == 1 || maskB?[bi] == 1 { continue }
+                    let v = lhs[y*w+x], u = rhs[(y+dy)*w+x+dx]
+                    if max(abs(v),abs(u)) >= 15 && abs(v-u-offset) >= 20 {
+                        regions[(y/tile)*cols+x/tile] += 1
+                    }
+                }
+            }
             let meaningful = regions.filter { $0 >= 4 }
             if meaningful.reduce(0,+) < 28 || (meaningful.count < 2 && !meaningful.contains { $0 >= 32 }) { return false }
         } }
         return true
-    }
-}
-
-/// Sonde légère de visibilité (24 × 16). Ce signal déclenche seulement
-/// une tentative opportuniste ; il ne valide jamais un changement de diapo.
-enum CourseVisibilityProbe {
-    static let width = 24, height = 16
-    static let count = width * height
-    static func significant(_ reference: [UInt8], _ next: [UInt8]) -> Bool {
-        guard reference.count == count, next.count == count else { return false }
-        let deltas = zip(reference, next).map { Int($1) - Int($0) }
-        let offset = deltas.sorted()[count / 2]
-        var regions = Set<Int>(), changed = 0
-        for i in deltas.indices where abs(deltas[i] - offset) >= 24 {
-            changed += 1
-            regions.insert((i / width / 4) * 6 + (i % width / 4))
-        }
-        return changed >= 20 && regions.count >= 2
     }
 }
 

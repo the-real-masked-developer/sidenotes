@@ -27,11 +27,12 @@ Tu prends la diapo projetée en photo : elle arrive sur ta page, déjà recadré
 
 ---
 
-## Mode cours : capture intelligente (RG-148, à valider)
+## Mode cours : capture intelligente (RG-152, à valider)
 
 - Le moteur suit l'écran choisi, compare couleur, luminance et détails à 1 Hz, puis vérifie la photo par rapport au contenu réellement visé. Si le recadrage est incertain, il conserve la photo entière.
-- Il conserve un secours lorsqu'une personne masque l'écran, cherche une meilleure occasion, sélectionne le meilleur cliché avant insertion. Le contrôle qualité mesure aussi les bandes progressives ; l'exposition Auto apprend empiriquement quelles poses sont favorables.
-- La recherche géométrique est espacée lorsque le téléphone et la cible sont stables ; une sonde légère reste disponible uniquement pour les vues incomplètes, hors contrainte thermique et économie d'énergie.
+- **Une personne devant l'écran n'est plus prise pour une nouvelle diapo.** Quand l'image change, l'app repère la silhouette du prof ou d'un passant et ne compare que la partie visible de la diapo. Les bandes de rafraîchissement et l'écran noir entre deux diapos sont ignorés.
+- **Cliché de secours** : si une nouvelle diapo apparaît pendant que le prof la cache, une photo est prise tout de suite, puis remplacée dès que la vue se dégage vraiment (tentatives espacées et limitées pour la batterie). Si le prof ne s'écarte jamais, le secours est gardé et envoyé à la diapo suivante.
+- **Batterie** : écran assombri → aperçu figé et caméra ralentie (5 images/s), la détection continue. L'iPhone ne se verrouille pas pendant le cours ; si l'iPhone chauffe ou si une autre app prend la caméra, Sidenotes ralentit ou attend puis reprend tout seul.
 - Le remplacement après insertion et la fusion de deux clichés authentiques sont développés mais désactivés tant que le format de carnet v7 n'est pas validé. Ils conserveront les originaux et proposeront une vue séparée en cas d'incertitude. Les carnets ordinaires ne migrent pas automatiquement.
 - Résultat sur appareil, qualité, bandes et autonomie à vérifier ; aucune garantie universelle.
 
@@ -245,7 +246,7 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
 - **Arrêter le mode cours** (même fenêtre) : les photos redeviennent libres ; les pages à cadres restent.
 
 **Sur l'appareil qui photographie** :
-- **Continu** : une analyse par seconde ; une nouvelle diapo est prise après deux observations cohérentes. L'app compare les détails du contenu, pas seulement la luminosité, pour limiter les captures parasites et reconnaître les changements de texte sur un même thème. La dernière photo réussie sert de référence ; les animations durables et les changements très discrets peuvent rester ambigus. Touche l'écran de projection pour verrouiller la cible ; si elle disparaît, l'app attend sans choisir le décor. Le menu Anti-bandes propose Auto (estimation), 50 ou 60 Hz ; essaie l'autre fréquence si des bandes persistent. Après 20 s sans toucher, l'écran s'assombrit pour la batterie (la caméra continue) ; touche pour le rallumer. **Pause** pendant les pauses du cours.
+- **Continu** : une analyse par seconde ; une nouvelle diapo est prise après deux observations cohérentes. L'app compare les détails du contenu, pas seulement la luminosité, pour limiter les captures parasites et reconnaître les changements de texte sur un même thème. La dernière photo réussie sert de référence ; les animations durables et les changements très discrets peuvent rester ambigus. Touche l'écran de projection pour verrouiller la cible ; si elle disparaît, l'app attend sans choisir le décor. Le menu Anti-bandes propose Auto (estimation), 50 ou 60 Hz ; essaie l'autre fréquence si des bandes persistent. Une personne qui passe ou reste devant une diapo déjà prise ne déclenche rien ; si elle cache une **nouvelle** diapo, une photo de secours est prise puis remplacée dès que la vue se dégage. Après 20 s sans toucher, l'écran s'assombrit pour la batterie : l'aperçu se fige et la caméra ralentit, mais la détection et les photos continuent ; touche pour le rallumer. Pour un cours long, branche l'iPhone si possible. **Pause** pendant les pauses du cours.
 - **Quand je veux** : c'est toi qui prends la photo ; elle part **aussitôt** dans le cadre suivant.
 - **Rogner** (activé ou non) : seule la diapo est gardée, ou la photo entière (tableau blanc, schéma au tableau…).
 - L'appareil ne se verrouille pas pendant le mode cours.
@@ -698,6 +699,18 @@ Ce qu'il faut savoir :
 ## 🛟 Problèmes fréquents
 
 <details>
+<summary><b>Mode cours : « Caméra en pause » s'affiche</b></summary>
+
+Une autre app utilise la caméra (FaceTime, appareil photo), Sidenotes est en Split View / Slide Over, ou l'iPhone est trop chaud. La caméra reprend toute seule dès que la cause disparaît : repasse Sidenotes en plein écran, ferme l'autre app, ou laisse l'iPhone refroidir (hors du soleil, sans coque, branché sur un chargeur lent). Les photos déjà prises sont conservées. Si le message « Caméra arrêtée par le système » reste affiché, quitte puis rouvre la caméra.
+</details>
+
+<details>
+<summary><b>Mode cours : l'iPhone tiendra-t-il tout le cours ?</b></summary>
+
+Pose l'iPhone et ne le touche plus : après 20 s l'écran s'assombrit, l'aperçu se fige et la caméra ralentit, mais chaque nouvelle diapo est toujours prise. L'iPhone ne se verrouille pas tant que la caméra du cours est ouverte (s'il se verrouille, la caméra s'arrête : iOS ne permet pas de filmer écran verrouillé). Pour plus de 2 h, branche-le si possible. L'autonomie réelle reste à mesurer sur ton iPhone (test COURS-12).
+</details>
+
+<details>
 <summary><b>L'app ne s'ouvre plus / « n'est plus disponible »</b></summary>
 
 C'est l'expiration de 7 jours du compte Apple gratuit. Renouvelle sa signature avec Sideloadly ou réinstalle-la par-dessus, sans supprimer l'app, avec le même compte Apple et le même identifiant d’application. Les carnets stockés dans iCloud Drive restent accessibles si leur dossier est intact.
@@ -821,6 +834,7 @@ Sidenotes/
 | `Services/SyncEngine.swift` | Une page = un fichier, fusion à 3 voies, conflits iCloud, présence |
 | `Services/StorageManager.swift` | Emplacement de la bibliothèque (iCloud Drive / appareil), mémorisé dans le trousseau |
 | `Services/CameraService.swift` | Caméra, détection en direct, capture auto, zoom, exposition |
+| `Services/Quality/SlideCaptureEngine.swift` | Décision de la prise automatique en cours (nouvelle diapo, secours, meilleure vue), comparaison limitée à la partie visible, cadence du capteur ; testée par scénarios simulés |
 | `Services/QuadDetector.swift`, `ImageProcessor.swift`, `TextRecognizer.swift` | Détection, redressement, lecture du texte |
 | `Services/ShapeSnapper.swift` | Reconnaissance des formes (« trace et maintiens ») |
 | `Services/OpenAIClient.swift`, `AIText.swift`, `ShortcutBridge.swift`, `Pricing.swift` | IA : GitHub Models, API OpenAI, compte ChatGPT via Raccourcis, coûts |
@@ -835,6 +849,12 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 13/12/2026 — RG-152/153 (candidat) : nouveau moteur de prise automatique des diapos (caméra déportée et iPad). Une personne devant l'écran, les bandes de rafraîchissement et l'écran noir ne déclenchent plus de photo ; une diapo masquée reçoit une photo de secours, remplacée dès que la vue se dégage, sans rafale. En veille, aperçu figé et caméra ralentie ; reprise automatique si la caméra est interrompue ou si l'iPhone chauffe ; plus de minuterie qui réveille l'app toutes les 5 s. À vérifier sur appareil (COURS-12, 38 à 43).
+
+- 13/12/2026 — RG-150/154 : les avertissements et révisions des photos de cours, ainsi que l'ordre de superposition des photos (premier plan / arrière-plan), sont de nouveau conservés quand on ferme et rouvre un carnet. Les anciens carnets restent lisibles.
+
+- 13/12/2026 — RG-151 (candidat) : interface plus sobre en batterie, apparence identique : halos du fond et flou derrière les photos calculés une fois au lieu d'à chaque image, clignement du compagnon coupé en économie d'énergie ou pendant un geste, sablier de lecture borné ; en profil Endurance, le tracé Metal reste à 60 images/s. Autonomie à mesurer sur iPad.
 
 - 12/12/2026 — RG-146 (candidat) : capture de secours, recherche d'une meilleure vue, contrôle heuristique du cliché et rognage post-photo ; les prises incertaines sont conservées et signalées. Le meilleur secours peut être envoyé à la diapo suivante ou à la fin du cours ; une vue complémentaire peut être conservée si elle révèle une autre portion de texte. Les avertissements restent accessibles dans Texte de la diapo. Validation sur appareil nécessaire.
 

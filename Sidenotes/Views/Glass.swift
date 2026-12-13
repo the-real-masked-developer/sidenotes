@@ -67,15 +67,48 @@ struct AppBackground: View {
                 ? [Color(red: 0.06, green: 0.07, blue: 0.13), Color(red: 0.13, green: 0.08, blue: 0.20)]
                 : [Color(red: 0.93, green: 0.95, blue: 1.00), Color(red: 0.99, green: 0.94, blue: 0.97)],
             startPoint: .topLeading, endPoint: .bottomTrailing)
+        // RG-151 / ME-09 : mêmes lueurs (disque flouté, rayon 90), précalculées en
+        // dégradé radial exact. Plus aucun filtre de flou recalculé à chaque image
+        // pendant un défilement ou une animation au-dessus du fond.
         .overlay(alignment: .topLeading) {
-            Circle().fill(Color.indigo.opacity(scheme == .dark ? 0.35 : 0.22))
-                .frame(width: 320, height: 320).blur(radius: 90).offset(x: -80, y: -60)
+            GlowSpot(color: .indigo, alpha: scheme == .dark ? 0.35 : 0.22,
+                     diameter: 320, blur: 90, stops: Self.largeGlow)
+                .offset(x: -80, y: -60)
         }
         .overlay(alignment: .bottomTrailing) {
-            Circle().fill(Color.teal.opacity(scheme == .dark ? 0.25 : 0.18))
-                .frame(width: 300, height: 300).blur(radius: 90).offset(x: 80, y: 40)
+            GlowSpot(color: .teal, alpha: scheme == .dark ? 0.25 : 0.18,
+                     diameter: 300, blur: 90, stops: Self.smallGlow)
+                .offset(x: 80, y: 40)
         }
         .ignoresSafeArea()
+    }
+
+    private static let largeGlow = GlowProfile.stops(radius: 160, sigma: 90)
+    private static let smallGlow = GlowProfile.stops(radius: 150, sigma: 90)
+}
+
+/// Lueur d'ambiance : occupe la même place qu'avant dans la mise en page (le
+/// cercle d'origine) et dessine sa diffusion au-delà, sans filtre.
+private struct GlowSpot: View {
+    let color: Color
+    let alpha: Double
+    let diameter: CGFloat
+    let blur: CGFloat
+    let stops: [GlowProfile.Stop]
+
+    var body: some View {
+        let extent = CGFloat(GlowProfile.extent(radius: Double(diameter / 2), sigma: Double(blur)))
+        Color.clear
+            .frame(width: diameter, height: diameter)
+            .overlay {
+                RadialGradient(gradient: Gradient(stops: stops.map {
+                                   Gradient.Stop(color: color.opacity(alpha * $0.intensity), location: $0.location)
+                               }),
+                               center: .center, startRadius: 0, endRadius: extent)
+                    .frame(width: extent * 2, height: extent * 2)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityHidden(true)
     }
 }
 

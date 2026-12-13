@@ -212,6 +212,16 @@ struct PhotoElementView: View {
     var captionHidden = false
     var exportImageHidden = false
 
+    /// Lu seulement pendant la rédaction IA (aucune observation pour les autres photos).
+    private var waitingPulse: SymbolEffectOptions {
+        let sober = InterfaceEnergyPolicy.sober(
+            metalEngine: UserDefaults.standard.bool(forKey: "render.metal4.experimental"),
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            thermalSerious: ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical)
+        if let count = InterfaceEnergyPolicy.waitingPulseRepeats(sober: sober) { return .repeat(count) }
+        return .repeating
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: photo.spacing) {
             ZStack {
@@ -269,7 +279,8 @@ struct PhotoElementView: View {
                 Label("L'IA rédige les notes en marge…", systemImage: "sparkles")
                     .font(.system(size: max(7, 10 * photo.scale), weight: .semibold))
                     .foregroundStyle(Color.indigo)
-                    .symbolEffect(.pulse, options: .repeating)
+                    // RG-151 / ME-13 : pulsation finie en mode sobre (Metal, économie d'énergie, chaleur).
+                    .symbolEffect(.pulse, options: waitingPulse)
                     .transition(.opacity)
             }
         }

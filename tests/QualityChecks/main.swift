@@ -327,12 +327,7 @@ require(alternativeRG147 != initialRG147, "explorer une autre exposition si band
 flickerProfileRG147.record(frequency: alternativeRG147, stripes: 0, reliable: true)
 require(flickerProfileRG147.select(retry: false) == alternativeRG147, "réutiliser le profil propre")
 
-let visibilityBaseRG147 = [UInt8](repeating: 150, count: CourseVisibilityProbe.count)
-var visibilityChangedRG147 = visibilityBaseRG147
-for y in 4..<12 { for x in 7..<12 { visibilityChangedRG147[y * CourseVisibilityProbe.width + x] = 45 } }
-require(CourseVisibilityProbe.significant(visibilityBaseRG147, visibilityChangedRG147), "silhouette : opportunité locale")
-require(!CourseVisibilityProbe.significant(visibilityBaseRG147, [UInt8](repeating: 100, count: CourseVisibilityProbe.count)), "variation globale : pas d'opportunité")
-require(!CourseVisibilityProbe.significant(visibilityBaseRG147, visibilityBaseRG147), "repos : pas d'opportunité")
+// RG-152 : la sonde de visibilité RG-147 est remplacée par le masque personne en direct (SlideCaptureEngine).
 
 // Le détail partage exactement les échantillons de la grille luma.
 let detailN = SlideChange.count, detailW = SlideChange.width * 2
@@ -1336,3 +1331,441 @@ func revisionRetentionChecks() {
     require(RevisionRetentionPolicy.evictableCloud(uploaded: true, uploading: false, conflict: false, current: true), "RG-101 : éviction réversible")
 }
 revisionRetentionChecks()
+
+// RG-151 : interface sobre (plan Metal économe, M-H) — lueurs précalculées et animations bornées.
+func interfaceEnergyChecks() {
+    // Disque flouté : pic au centre = 1 - e^{-R²/2σ²}, décroissance monotone, invisible à 3σ.
+    let r = 160.0, s = 90.0
+    let center = GlowProfile.intensity(at: 0, radius: r, sigma: s)
+    require(abs(center - (1 - exp(-r * r / (2 * s * s)))) < 0.01, "RG-151 : pic exact de la lueur")
+    let stops = GlowProfile.stops(radius: r, sigma: s)
+    require(stops.count == 24 && stops.first?.location == 0 && stops.last?.location == 1, "RG-151 : bornes du dégradé")
+    require(zip(stops, stops.dropFirst()).allSatisfy { $0.intensity >= $1.intensity - 1e-9 }, "RG-151 : décroissance monotone")
+    require(stops.last?.intensity == 0 && GlowProfile.intensity(at: r + 3 * s, radius: r, sigma: s) < 0.01,
+            "RG-151 : étendue à 3 écarts types")
+    // À la distance du bord du disque d'origine, la moitié de la lumière environ (bord flou symétrique).
+    let edge = GlowProfile.intensity(at: r, radius: r, sigma: s)
+    require(edge > 0.3 && edge < 0.5, "RG-151 : demi-intensité au bord du disque")
+    require(GlowProfile.intensity(at: 10, radius: 100, sigma: 0) == 1 && GlowProfile.intensity(at: 101, radius: 100, sigma: 0) == 0,
+            "RG-151 : sans flou, disque net")
+    require(GlowProfile.extent(radius: 150, sigma: 90) == 420, "RG-151 : étendue de la petite lueur")
+    // Politique : mode sobre et animations d'ambiance.
+    require(InterfaceEnergyPolicy.sober(metalEngine: true, lowPower: false, thermalSerious: false), "RG-151 : Metal sobre")
+    require(InterfaceEnergyPolicy.sober(metalEngine: false, lowPower: true, thermalSerious: false), "RG-151 : économie d'énergie sobre")
+    require(!InterfaceEnergyPolicy.sober(metalEngine: false, lowPower: false, thermalSerious: false), "RG-151 : Normal inchangé")
+    require(InterfaceEnergyPolicy.waitingPulseRepeats(sober: true) == 3 && InterfaceEnergyPolicy.waitingPulseRepeats(sober: false) == nil,
+            "RG-151 : pulsation finie seulement en mode sobre")
+    require(InterfaceEnergyPolicy.ambientAnimationAllowed(active: true, reduceMotion: false, lowPower: false, gestureActive: false),
+            "RG-151 : clignement au repos actif")
+    for (active, reduce, low, gesture) in [(false, false, false, false), (true, true, false, false),
+                                           (true, false, true, false), (true, false, false, true)] {
+        require(!InterfaceEnergyPolicy.ambientAnimationAllowed(active: active, reduceMotion: reduce, lowPower: low, gestureActive: gesture),
+                "RG-151 : aucune animation d'ambiance hors conditions")
+    }
+    print("PASS: RG-151 sober interface glows and bounded ambient animations")
+}
+interfaceEnergyChecks()
+
+// MARK: RG-152 — Moteur de prise automatique : scénarios simulés de cours.
+// Empreintes synthétiques au format du flux (luma 96×64, chroma, détails 192×128),
+// prof/passants, bandes de rafraîchissement mobiles, écran noir. Le masque
+// personne n'est calculé que lorsque la vue diffère de la dernière prise ou
+// pendant la recherche d'une meilleure vue (même règle que le pipeline caméra).
+struct CourseSimRNG {
+    var state: UInt64
+    mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state >> 33 }
+    mutating func unit() -> Double { Double(next() % 1_000_000) / 1_000_000 }
+}
+
+struct CourseSimSlide {
+    let id: Int
+    let detail: [UInt8]   // 192 × 128
+    let cb: [UInt8], cr: [UInt8]
+    static let dw = SlideChange.width * 2, dh = SlideChange.height * 2
+
+    /// Même thème (bandeau de titre), contenu propre à `id` ; `lines` lignes de texte.
+    static func make(id: Int, lines: Int, extraLine: Bool = false, blank: UInt8? = nil) -> CourseSimSlide {
+        var detail = [UInt8](repeating: blank ?? 228, count: dw * dh)
+        var cb = [UInt8](repeating: 128, count: SlideChange.count), cr = cb
+        if blank == nil {
+            for y in 0..<14 { for x in 0..<dw { detail[y * dw + x] = 92 } }
+            for y in 0..<7 { for x in 0..<SlideChange.width { cb[y * SlideChange.width + x] = 150; cr[y * SlideChange.width + x] = 112 } }
+            var rng = CourseSimRNG(state: UInt64(id) &* 7919 &+ 17)
+            let count = lines + (extraLine ? 1 : 0)
+            for k in 0..<count {
+                let y0 = 28 + k * 13
+                guard y0 + 6 < dh else { break }
+                var line = CourseSimRNG(state: UInt64(k) &* 104729 &+ (extraLine && k == count - 1 ? 999 : UInt64(id) &* 31))
+                let length = 50 + Int(line.next() % 120)
+                for x in 12..<min(dw - 8, 12 + length) {
+                    let letter = (x / 3 + Int(line.next() % 2)) % 3 != 0
+                    guard letter else { continue }
+                    for y in y0..<(y0 + 6) { detail[y * dw + x] = 40 + UInt8(rng.next() % 12) }
+                }
+            }
+        }
+        return CourseSimSlide(id: id, detail: detail, cb: cb, cr: cr)
+    }
+}
+
+struct CourseSimPerson {
+    var x: Double          // centre, en cellules (0...96)
+    var width: Double = 12
+    var height: Double = 34 // depuis le bas de la diapo, en cellules (0...64)
+    func covers(_ cx: Double, _ cy: Double) -> Bool {
+        let top = Double(SlideChange.height) - height
+        if cy >= top + 6 { return abs(cx - x) <= width / 2 }
+        let hx = cx - x, hy = cy - (top + 3)
+        return hx * hx + hy * hy <= 16
+    }
+}
+
+struct CourseSimScene {
+    var slide: CourseSimSlide
+    var person: CourseSimPerson? = nil
+    var bandAmplitude: Double = 0
+    var photoStripes = 0
+}
+
+/// Rendu d'une observation : gain d'exposition, bruit, bandes mobiles, personne.
+/// La base (diapo + personne, masque) est mise en cache ; le bruit vient d'une table
+/// pré-tirée décalée à chaque image (contrôles rapides même sans optimisation).
+struct CourseSimRenderer {
+    private struct Base { let detail: [UInt8]; let mask: [UInt8]; let cb: [UInt8]; let cr: [UInt8] }
+    private var bases: [String: Base] = [:]
+    private let noise: [Int]
+    private static let pixels = CourseSimSlide.dw * CourseSimSlide.dh
+
+    init(seed: UInt64) {
+        var r = CourseSimRNG(state: seed &+ 99)
+        noise = (0..<(Self.pixels + 4096)).map { _ in Int(r.next() % 7) - 3 }
+    }
+
+    private mutating func base(_ scene: CourseSimScene) -> Base {
+        let key = "\(scene.slide.id)|" + (scene.person.map { "\($0.x)|\($0.width)|\($0.height)" } ?? "-")
+        if let cached = bases[key] { return cached }
+        let w = SlideChange.width, h = SlideChange.height, dw = CourseSimSlide.dw, dh = CourseSimSlide.dh
+        var detail = scene.slide.detail, cb = scene.slide.cb, cr = scene.slide.cr
+        var mask = [UInt8](repeating: 0, count: w * h)
+        if let person = scene.person {
+            for y in 0..<dh { for x in 0..<dw where person.covers(Double(x) / 2, Double(y) / 2) {
+                detail[y * dw + x] = UInt8(70 + ((x / 3 + y / 4) % 3) * 8)
+            } }
+            for y in 0..<h { for x in 0..<w where person.covers(Double(x) + 0.5, Double(y) + 0.5) {
+                cb[y * w + x] = 118; cr[y * w + x] = 150
+                for yy in max(0, y - 1)...min(h - 1, y + 1) { for xx in max(0, x - 1)...min(w - 1, x + 1) { mask[yy * w + xx] = 1 } }
+            } }
+        }
+        let value = Base(detail: detail, mask: mask, cb: cb, cr: cr)
+        bases[key] = value
+        return value
+    }
+
+    mutating func render(_ scene: CourseSimScene, rng: inout CourseSimRNG) -> (signature: [UInt8], mask: [UInt8]) {
+        let w = SlideChange.width, h = SlideChange.height, dw = CourseSimSlide.dw, dh = CourseSimSlide.dh
+        let source = base(scene)
+        let gain = 0.94 + rng.unit() * 0.1
+        let phase = rng.unit()
+        let offset = Int(rng.next() % 4096)
+        // Le raster 192 × 128 est déjà dans l'ordre des détails de l'empreinte.
+        var detail = [UInt8](repeating: 0, count: Self.pixels)
+        for y in 0..<dh {
+            let band = scene.bandAmplitude * sin(2 * Double.pi * (Double(y) / 18 + phase))
+            let row = y * dw
+            for x in 0..<dw {
+                let value = Double(source.detail[row + x]) * gain + band + Double(noise[offset + row + x])
+                detail[row + x] = UInt8(max(0, min(255, value.rounded())))
+            }
+        }
+        var luma = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h { for x in 0..<w {
+            let i = y * 2 * dw + x * 2
+            luma[y * w + x] = UInt8((Int(detail[i]) + Int(detail[i + 1]) + Int(detail[i + dw]) + Int(detail[i + dw + 1])) / 4)
+        } }
+        return (luma + source.cb + source.cr + detail, source.mask)
+    }
+}
+
+struct CourseSimResult {
+    var delivered: [(slide: Int, usable: Bool)] = []
+    var photos: [Int: Int] = [:]
+    var segmentations = 0
+    var observations = 0
+    var totalPhotos: Int { photos.values.reduce(0, +) }
+    func deliveredSlides() -> [Int] { delivered.map(\.slide) }
+}
+
+/// `timeline(t)` décrit la scène ; `segmentation` false simule l'absence de masque Vision.
+func runCourseSimulation(duration: Double, segmentation: Bool = true, seed: UInt64 = 1,
+                         timeline: (Double) -> CourseSimScene) -> CourseSimResult {
+    var engine = SlideCaptureEngine()
+    var rng = CourseSimRNG(state: seed)
+    var renderer = CourseSimRenderer(seed: seed)
+    var result = CourseSimResult()
+    var draft: (slide: Int, metrics: CoursePhotoMetrics)?
+    var recentUsable = Set<Int>()
+    var busyUntil = -1.0
+    var t = 0.0
+    func metrics(_ scene: CourseSimScene) -> CoursePhotoMetrics {
+        var covered = 0
+        if let person = scene.person {
+            for y in 0..<SlideChange.height { for x in 0..<SlideChange.width
+                where person.covers(Double(x) + 0.5, Double(y) + 0.5) { covered += 1 } }
+        }
+        return CoursePhotoMetrics(obscured: Double(covered) / Double(SlideChange.count), sharpness: 30,
+                                  stripes: scene.photoStripes, contrast: 120, sourceWidth: 1400, hasCrop: true, hasMask: true)
+    }
+    func deliver(_ slide: Int, _ m: CoursePhotoMetrics) {
+        // Déduplication longue durée (preuve positive) des clichés exploitables.
+        if m.usable && recentUsable.contains(slide) { return }
+        if m.usable { recentUsable.insert(slide) }
+        result.delivered.append((slide, m.usable))
+    }
+    while t <= duration {
+        let scene = timeline(t)
+        if t >= busyUntil {
+            result.observations += 1
+            let rendered = renderer.render(scene, rng: &rng)
+            // Même règle que le pipeline : masque seulement si la vue diffère ou pendant la recherche.
+            var occlusion: [UInt8]? = nil
+            if segmentation, engine.seeking ||
+                (engine.referenceSignature.map { SlideVisibility.mayHideSomeone($0, rendered.signature) } ?? !SlideVisibility.isBlank(rendered.signature)) {
+                occlusion = rendered.mask
+                result.segmentations += 1
+            }
+            if let trigger = engine.observe(.init(time: t, signature: rendered.signature, occlusion: occlusion, ready: true)) {
+                engine.captureBegan(trigger, signature: rendered.signature, occlusion: occlusion, time: t)
+                let photoScene = timeline(t + 0.4)
+                var m = metrics(photoScene)
+                if trigger == .retry && engine.inFlight { m = CoursePhotoMetrics(obscured: m.obscured, sharpness: m.sharpness,
+                    stripes: max(0, m.stripes - 1), contrast: m.contrast, sourceWidth: m.sourceWidth, hasCrop: true, hasMask: true) }
+                let slide = photoScene.slide.id
+                result.photos[slide, default: 0] += 1
+                if let current = draft {
+                    if current.slide == slide {
+                        if m.improves(current.metrics) { draft = (slide, m) }
+                    } else {
+                        deliver(current.slide, current.metrics)
+                        draft = (slide, m)
+                    }
+                } else { draft = (slide, m) }
+                if let current = draft, current.metrics.usable { deliver(current.slide, current.metrics); draft = nil }
+                engine.captureEnded(success: true)
+                engine.updateFallback(draft.map { .init(obscured: $0.metrics.obscured, stripes: $0.metrics.stripes, usable: $0.metrics.usable) })
+                busyUntil = t + 1.0
+            }
+        }
+        t += engine.analysisInterval(constrained: false)
+    }
+    if let current = draft { deliver(current.slide, current.metrics) }
+    return result
+}
+
+func slideCaptureEngineChecks() {
+    let a = CourseSimSlide.make(id: 1, lines: 5), b = CourseSimSlide.make(id: 2, lines: 6)
+    let c = CourseSimSlide.make(id: 3, lines: 4), black = CourseSimSlide.make(id: 99, lines: 0, blank: 8)
+    let extended = CourseSimSlide.make(id: 1, lines: 5, extraLine: true)
+    let aPlus = CourseSimSlide(id: 11, detail: extended.detail, cb: extended.cb, cr: extended.cr) // même diapo + une ligne
+    var rng = CourseSimRNG(state: 42)
+    var renderer = CourseSimRenderer(seed: 42)
+    func courseSimSignature(_ scene: CourseSimScene, rng: inout CourseSimRNG) -> (signature: [UInt8], mask: [UInt8]) {
+        renderer.render(scene, rng: &rng)
+    }
+
+    // Comparaisons limitées aux cellules visibles.
+    let cleanA = courseSimSignature(.init(slide: a), rng: &rng).signature
+    let profA = courseSimSignature(.init(slide: a, person: .init(x: 20)), rng: &rng)
+    require(SlideChange.differs(cleanA, profA.signature), "RG-152 : sans masque, le prof ressemble à un changement")
+    require(SlideVisibility.compare(cleanA, maskA: nil, profA.signature, maskB: profA.mask) == .same,
+            "RG-152 : prof devant la même diapo = même diapo")
+    let profB = courseSimSignature(.init(slide: b, person: .init(x: 20)), rng: &rng)
+    require(SlideVisibility.compare(cleanA, maskA: nil, profB.signature, maskB: profB.mask) == .different,
+            "RG-152 : nouvelle diapo malgré le prof devant")
+    let huge = courseSimSignature(.init(slide: b, person: .init(x: 48, width: 80, height: 62)), rng: &rng)
+    require(SlideVisibility.compare(cleanA, maskA: nil, huge.signature, maskB: huge.mask) == .unknown,
+            "RG-152 : diapo presque entièrement masquée : pas de décision")
+    let bandedA = courseSimSignature(.init(slide: a, bandAmplitude: 28), rng: &rng).signature
+    require(SlideVisibility.compare(cleanA, maskA: nil, bandedA, maskB: nil) == .same, "RG-152 : bandes de rafraîchissement compensées")
+    let plusA = courseSimSignature(.init(slide: aPlus), rng: &rng).signature
+    require(SlideVisibility.compare(cleanA, maskA: nil, plusA, maskB: nil) == .different, "RG-152 : une ligne ajoutée est détectée")
+    require(SlideVisibility.isBlank(courseSimSignature(.init(slide: black), rng: &rng).signature), "RG-152 : écran noir vide")
+    require(!SlideVisibility.isBlank(cleanA), "RG-152 : diapo avec texte non vide")
+
+    var dot = [UInt8](repeating: 0, count: SlideChange.count); dot[10 * SlideChange.width + 10] = 7
+    let grown = SlideVisibility.dilated(dot, radius: 2)
+    require(grown.reduce(0) { $0 + Int($1) } == 25 && grown[8 * SlideChange.width + 8] == 1 && grown[7 * SlideChange.width + 10] == 0 &&
+            SlideVisibility.dilated([UInt8](repeating: 0, count: SlideChange.count), radius: 2).allSatisfy { $0 == 0 } &&
+            SlideVisibility.dilated(dot, radius: 0)[10 * SlideChange.width + 10] == 1, "RG-152 : marge du masque personne")
+    var edgeDot = [UInt8](repeating: 0, count: SlideChange.count); edgeDot[0] = 1
+    require(SlideVisibility.dilated(edgeDot, radius: 2).reduce(0) { $0 + Int($1) } == 9, "RG-152 : marge bornée aux bords")
+
+    // Observation non prête : prépare la confirmation sans photo ; la première prête déclenche.
+    var warm = SlideCaptureEngine()
+    let s1 = courseSimSignature(.init(slide: a), rng: &rng).signature, s2 = courseSimSignature(.init(slide: a), rng: &rng).signature
+    require(warm.observe(.init(time: 0, signature: s1, occlusion: nil, ready: false)) == nil &&
+            warm.observe(.init(time: 1, signature: s2, occlusion: nil, ready: false)) == nil && warm.confirming,
+            "RG-152 : jamais de photo avant stabilité")
+    require(warm.observe(.init(time: 2, signature: s1, occlusion: nil, ready: true)) == .firstSlide, "RG-152 : première diapo dès la stabilité")
+    warm.captureBegan(.firstSlide, signature: s1, occlusion: nil, time: 2)
+    require(warm.inFlight && warm.observe(.init(time: 3, signature: cleanA, occlusion: nil, ready: true)) == nil, "RG-152 : une seule prise en vol")
+    warm.captureEnded(success: false)
+    require(!warm.hasReference, "RG-152 : échec de prise : rien n'est marqué comme pris")
+    let black0 = courseSimSignature(.init(slide: black), rng: &rng).signature
+    require(warm.observe(.init(time: 4, signature: black0, occlusion: nil, ready: true)) == nil &&
+            warm.observe(.init(time: 5, signature: black0, occlusion: nil, ready: true)) == nil, "RG-152 : écran noir jamais pris")
+
+    // 1. Diapos successives, bruit et exposition variables : une photo exploitable par diapo.
+    for seed in UInt64(1)...UInt64(2) {
+        let clean = runCourseSimulation(duration: 70, seed: seed) { t in .init(slide: t < 20 ? a : t < 40 ? b : c) }
+        require(clean.deliveredSlides() == [1, 2, 3] && clean.delivered.allSatisfy(\.usable) && clean.totalPhotos == 3,
+                "RG-152 : trois diapos, trois photos (tirage \(seed) : \(clean.deliveredSlides()), \(clean.totalPhotos))")
+        require(clean.segmentations <= 10, "RG-152 : masque personne seulement autour des transitions (\(clean.segmentations))")
+    }
+
+    // 2. Le prof fait des allers-retours devant une diapo déjà prise : aucune photo parasite.
+    let walking = runCourseSimulation(duration: 60) { t in
+        guard t >= 10 else { return .init(slide: a) }
+        let phase = (t - 10).truncatingRemainder(dividingBy: 24) / 24
+        return .init(slide: a, person: .init(x: ((6 + 84 * (phase < 0.5 ? phase * 2 : 2 - phase * 2)) * 2).rounded() / 2))
+    }
+    require(walking.deliveredSlides() == [1] && walking.totalPhotos == 1, "RG-152 : passages devant la diapo ignorés (\(walking.totalPhotos))")
+
+    // 3. Le prof reste immobile devant une diapo déjà prise, puis part.
+    let standing = runCourseSimulation(duration: 50) { t in .init(slide: a, person: t >= 10 && t < 35 ? .init(x: 22) : nil) }
+    require(standing.deliveredSlides() == [1] && standing.totalPhotos == 1, "RG-152 : prof immobile = aucune photo (\(standing.totalPhotos))")
+
+    // 4. Nouvelle diapo pendant que le prof est devant : secours immédiat, remplacé dès qu'il part.
+    let hidden = runCourseSimulation(duration: 70) { t in
+        t < 15 ? .init(slide: a) : .init(slide: b, person: t < 40 ? .init(x: 24) : nil)
+    }
+    require(hidden.deliveredSlides() == [1, 2] && hidden.delivered.last?.usable == true,
+            "RG-152 : secours masqué remplacé par la vue dégagée (\(hidden.delivered))")
+    require((hidden.photos[2] ?? 0) <= 3, "RG-152 : peu de photos pour obtenir la vue dégagée (\(hidden.photos[2] ?? 0))")
+
+    // 4 bis. Le prof est déjà devant la toute première diapo, puis s'écarte.
+    let firstHidden = runCourseSimulation(duration: 50) { t in .init(slide: a, person: t < 20 ? .init(x: 30) : nil) }
+    require(firstHidden.deliveredSlides() == [1] && firstHidden.delivered[0].usable && firstHidden.totalPhotos <= 3,
+            "RG-152 : première diapo masquée puis dégagée (\(firstHidden.delivered), \(firstHidden.totalPhotos))")
+
+    // 5. Le prof ne part jamais : le secours est livré au changement suivant, sans rafale.
+    let never = runCourseSimulation(duration: 80) { t in
+        t < 15 ? .init(slide: a) : t < 65 ? .init(slide: b, person: .init(x: 24)) : .init(slide: c)
+    }
+    require(never.deliveredSlides() == [1, 2, 3] && never.delivered[1].usable == false && never.delivered[2].usable,
+            "RG-152 : secours livré quand la diapo change (\(never.delivered))")
+    require((never.photos[2] ?? 0) == 1, "RG-152 : aucune rafale tant que la vue ne s'améliore pas (\(never.photos[2] ?? 0))")
+
+    // 6. Budget des meilleures vues : vue en direct plus dégagée que le secours, photos jamais meilleures.
+    var budget = SlideCaptureEngine()
+    var leftHidden = [UInt8](repeating: 0, count: SlideChange.count)
+    for y in 0..<SlideChange.height { for x in 0..<10 { leftHidden[y * SlideChange.width + x] = 1 } }   // ~10 %
+    var sliver = [UInt8](repeating: 0, count: SlideChange.count)
+    for y in 0..<SlideChange.height { for x in 0..<3 { sliver[y * SlideChange.width + x] = 1 } }        // ~3 %
+    let base = courseSimSignature(.init(slide: a), rng: &rng).signature
+    _ = budget.observe(.init(time: 0, signature: base, occlusion: leftHidden, ready: true))
+    require(budget.observe(.init(time: 1, signature: base, occlusion: leftHidden, ready: true)) == .firstSlide, "RG-152 : première diapo")
+    budget.captureBegan(.firstSlide, signature: base, occlusion: leftHidden, time: 1)
+    budget.captureEnded(success: true)
+    budget.updateFallback(.init(obscured: 0.11, stripes: 0, usable: false))
+    require(budget.seeking && budget.analysisInterval(constrained: false) == 0.5 && budget.analysisInterval(constrained: true) == 1,
+            "RG-152 : recherche à 2 Hz, 1 Hz sous contrainte")
+    var shots: [Double] = []
+    var clock = 1.0
+    while clock < 400 {
+        clock += 0.5
+        // Masque non mesuré : jamais de tentative.
+        if Int(clock * 2) % 7 == 0 {
+            require(budget.observe(.init(time: clock, signature: base, occlusion: nil, ready: true)) == nil, "RG-152 : sans masque, attendre")
+            continue
+        }
+        if let trigger = budget.observe(.init(time: clock, signature: base, occlusion: sliver, ready: true)) {
+            require(trigger == .betterView, "RG-152 : meilleure vue")
+            shots.append(clock)
+            budget.captureBegan(trigger, signature: base, occlusion: sliver, time: clock)
+            budget.captureEnded(success: true)
+            budget.updateFallback(.init(obscured: 0.11, stripes: 0, usable: false)) // la photo n'était pas meilleure
+        }
+    }
+    let gaps = zip(shots.dropFirst(), shots).map { $0 - $1 }
+    require(shots.count == SlideCaptureEngine.maxBetterViewAttempts, "RG-152 : budget de tentatives (\(shots.count))")
+    require(zip(gaps, Array(SlideCaptureEngine.betterViewBackoff.dropFirst()) + [48, 48]).allSatisfy { $0 >= $1 - 0.01 }, "RG-152 : délais croissants (\(gaps))")
+    // Après le budget : seulement une vue entièrement dégagée, au plus une par minute.
+    var late = 0
+    clock = 400
+    while clock < 600 {
+        clock += 0.5
+        if let trigger = budget.observe(.init(time: clock, signature: base, occlusion: [UInt8](repeating: 0, count: SlideChange.count), ready: true)) {
+            late += 1
+            budget.captureBegan(trigger, signature: base, occlusion: [UInt8](repeating: 0, count: SlideChange.count), time: clock)
+            budget.captureEnded(success: true)
+            budget.updateFallback(.init(obscured: 0.11, stripes: 0, usable: false))
+        }
+    }
+    require(late >= 2 && late <= 4, "RG-152 : vue dégagée au plus une fois par minute (\(late))")
+    budget.updateFallback(.init(obscured: 0, stripes: 0, usable: true))
+    require(!budget.seeking && budget.observe(.init(time: 700, signature: base, occlusion: nil, ready: true)) == nil, "RG-152 : secours exploitable : recherche finie")
+
+    // 7. Fortes bandes mobiles sur une diapo stable, plusieurs tirages : aucune nouvelle photo.
+    for seed in UInt64(1)...UInt64(3) {
+        let bands = runCourseSimulation(duration: 40, seed: seed) { _ in .init(slide: a, bandAmplitude: 40) }
+        require(bands.deliveredSlides() == [1] && bands.totalPhotos == 1, "RG-152 : bandes mobiles ignorées (tirage \(seed) : \(bands.totalPhotos))")
+    }
+    // Détails fins : le décalage ligne par ligne d'une bande est retiré, un mot effacé reste visible.
+    var eraseWord = a.detail
+    for x in 120..<130 where (x / 3) % 3 != 0 { for y in 67..<73 { eraseWord[y * CourseSimSlide.dw + x] = 228 } }
+    let word = CourseSimSlide(id: 12, detail: eraseWord, cb: a.cb, cr: a.cr)
+    var bandFalse = 0, wordMissed = 0
+    for _ in 0..<15 {
+        let x = courseSimSignature(.init(slide: a, bandAmplitude: 40), rng: &rng).signature
+        let y = courseSimSignature(.init(slide: a, bandAmplitude: 40), rng: &rng).signature
+        let z = courseSimSignature(.init(slide: word, bandAmplitude: 20), rng: &rng).signature
+        if SlideChange.differs(x, y) { bandFalse += 1 }
+        if !SlideChange.differs(x, z) { wordMissed += 1 }
+    }
+    require(bandFalse == 0 && wordMissed == 0, "RG-152 : bandes compensées (\(bandFalse)), mot effacé détecté (\(wordMissed) manqués)")
+
+    // 7 bis. Le prof entre pendant une transition et reste sur le côté : chaque diapo livrée une fois.
+    let side = runCourseSimulation(duration: 70) { t in
+        .init(slide: t < 20 ? a : t < 50 ? b : c, person: t > 18 && t < 60 ? .init(x: 80, width: 10) : nil)
+    }
+    require(side.deliveredSlides() == [1, 2, 3] && side.totalPhotos <= 5, "RG-152 : prof sur le côté (\(side.delivered), \(side.totalPhotos))")
+
+    // 8. Bandes sur la photo elle-même : reprises 3/7/15 s, une seule diapo livrée.
+    let photoBands = runCourseSimulation(duration: 60) { _ in .init(slide: a, photoStripes: 4) }
+    require(photoBands.deliveredSlides() == [1] && photoBands.totalPhotos <= 1 + SlideCaptureEngine.retryDelays.count,
+            "RG-152 : reprises bornées contre les bandes (\(photoBands.totalPhotos))")
+
+    // 9. Petite modification du texte sur le même thème : nouvelle photo.
+    let small = runCourseSimulation(duration: 50) { t in .init(slide: t < 25 ? a : aPlus) }
+    require(small.totalPhotos == 2 && small.delivered.count == 2, "RG-152 : ligne ajoutée capturée (\(small.totalPhotos))")
+
+    // 10. Écran noir entre deux diapos : jamais photographié.
+    let blackout = runCourseSimulation(duration: 60) { t in .init(slide: t < 20 ? a : t < 26 ? black : b) }
+    require(blackout.deliveredSlides() == [1, 2] && blackout.photos[99] == nil, "RG-152 : écran noir ignoré (\(blackout.photos))")
+
+    // 11. Diapo brève (2 s) : capturée ; retour à une diapo déjà prise : pas de doublon livré.
+    let brief = runCourseSimulation(duration: 60) { t in .init(slide: t < 20 ? a : t < 22 ? b : t < 40 ? c : a) }
+    require(brief.deliveredSlides() == [1, 2, 3], "RG-152 : diapo de 2 s capturée, retour sans doublon (\(brief.deliveredSlides()))")
+
+    // 12. Masque personne indisponible : comportement RG-143 de repli, jamais de doublon livré.
+    let noMask = runCourseSimulation(duration: 50, segmentation: false) { t in .init(slide: a, person: t >= 10 && t < 30 ? .init(x: 22) : nil) }
+    require(noMask.deliveredSlides() == [1], "RG-152 : sans masque, aucune diapo en double (\(noMask.deliveredSlides()))")
+
+    // Politique capteur : cadence minimale utile, plages du format respectées, orientation du masque.
+    require(CourseSensorPolicy.frameRate(visible: true, seeking: false, pressure: 0, lowPower: false) == nil &&
+            CourseSensorPolicy.frameRate(visible: true, seeking: true, pressure: 1, lowPower: true) == nil, "RG-153 : aperçu fluide d'origine")
+    require(CourseSensorPolicy.frameRate(visible: false, seeking: false, pressure: 0, lowPower: true) == 4, "RG-153 : veille économe")
+    require(CourseSensorPolicy.frameRate(visible: false, seeking: false, pressure: 0, lowPower: false) == 5, "RG-153 : veille économe")
+    require(CourseSensorPolicy.frameRate(visible: false, seeking: true, pressure: 0, lowPower: false) == 10, "RG-153 : recherche d'une vue")
+    require(CourseSensorPolicy.frameRate(visible: true, seeking: false, pressure: 2, lowPower: false) == 4, "RG-153 : chaleur sérieuse")
+    require(CourseSensorPolicy.frameRate(visible: true, seeking: true, pressure: 3, lowPower: false) == 4, "RG-153 : chaleur critique")
+    require(CourseSensorPolicy.clamp(5, ranges: [1...30]) == 5 && CourseSensorPolicy.clamp(5, ranges: [15...30]) == 15 &&
+            CourseSensorPolicy.clamp(5, ranges: [24...24, 30...30]) == 24 && CourseSensorPolicy.clamp(5, ranges: []) == nil,
+            "RG-153 : cadence dans les plages du format")
+    require(CourseSensorPolicy.quarterTurns(angle: 90) == 1 && CourseSensorPolicy.quarterTurns(angle: 270) == 3 &&
+            CourseSensorPolicy.quarterTurns(angle: -90) == 3 && CourseSensorPolicy.quarterTurns(angle: 0) == 0, "RG-152 : quarts de tour")
+    let upright = CourseSensorPolicy.uprightPoint(x: 0, y: 0, turns: 1), corner = CourseSensorPolicy.uprightPoint(x: 1, y: 0, turns: 1)
+    require(upright.x == 1 && upright.y == 0 && corner.x == 1 && corner.y == 1, "RG-152 : repère du masque en portrait")
+    print("PASS: RG-152 slide capture engine scenarios (occlusion, bands, blank, fallback budget) and RG-153 sensor policy")
+}
+slideCaptureEngineChecks()

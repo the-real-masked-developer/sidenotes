@@ -400,3 +400,8 @@ Mode adaptatif proposé, avec le profil `EnergyProfile` existant et le Mode éco
 - Apple — Creating a texture from an IOSurface (`makeTexture(descriptor:iosurface:plane:)`) : https://developer.apple.com/documentation/metal/mtldevice/maketexture(descriptor:iosurface:plane:)
 - Apple — Understanding Metal Performance HUD metrics : https://developer.apple.com/documentation/xcode/understanding-metal-performance-hud-metrics
 - Apple — CADisplayLink preferredFrameRateRange : https://developer.apple.com/documentation/quartzcore/cadisplaylink/preferredframeraterange
+
+## Suivi — 13/12/2026 (RG-151, candidat)
+
+ME-09 (halos `GlowProfile` pré-calculés, mêmes positions et intensité intégrée du flou gaussien), ME-10 (flou de la photo calculé une fois sur ≤ 256 px), ME-11 (clignement soumis à `InterfaceEnergyPolicy`) et ME-13 (pulsation `.repeat(3)` en profil sobre) sont implémentés ; cadence Metal plafonnée à 60 i/s en profil Endurance. ME-12 et les lots 1 à 4 restent à faire après mesures Instruments sur iPad (Energy Log, Metal System Trace) : aucune modification du cœur de rendu sans mesure.
+

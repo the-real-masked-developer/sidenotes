@@ -1,4 +1,6 @@
 import SwiftUI
+import CoreImage
+import CoreImage.CIFilterBuiltins
 
 /// Détails d'une page : diapo (rognage, netteté), texte reconnu modifiable, blocs IA, assistant ChatGPT.
 /// L'écriture manuscrite et les zones de texte se font directement dans le carnet.
@@ -70,7 +72,8 @@ struct PageEditorView: View {
         Color.black
             .overlay {
                 if let img = model.cropped {
-                    Image(uiImage: img).resizable().scaledToFill().blur(radius: 50).opacity(0.6)
+                    // RG-151 / ME-10 : flou calculé une fois, plus de filtre plein écran par image.
+                    BlurredPhotoBackdrop(image: img).opacity(0.6)
                 } else {
                     AppBackground()
                 }
@@ -217,5 +220,56 @@ struct PageEditorView: View {
     private func barButton(_ title: String, icon: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) { barLabel(title, icon: icon, highlighted: highlighted) }
             .buttonStyle(PressStyle())
+    }
+}
+
+/// RG-151 / ME-10 : même rendu qu'un flou de 50 pt sur la photo remplissant l'écran,
+/// calculé une seule fois sur une vignette (≤ 256 px) pour chaque photo et taille.
+private struct BlurredPhotoBackdrop: View {
+    let image: UIImage
+    @State private var blurred: UIImage?
+
+    private struct Key: Hashable {
+        let image: ObjectIdentifier
+        let width: Int
+        let height: Int
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack {
+                if let blurred { Image(uiImage: blurred).resizable().scaledToFill() }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .task(id: Key(image: ObjectIdentifier(image), width: Int(geometry.size.width.rounded()),
+                          height: Int(geometry.size.height.rounded()))) {
+                blurred = Self.make(image, displaySize: geometry.size)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    static func make(_ image: UIImage, displaySize: CGSize, radiusPoints: CGFloat = 50) -> UIImage? {
+        guard image.size.width > 0, image.size.height > 0, displaySize.width > 0, displaySize.height > 0 else { return nil }
+        let factor = min(1, 256 / max(image.size.width, image.size.height))
+        let small = CGSize(width: max(1, (image.size.width * factor).rounded()),
+                           height: max(1, (image.size.height * factor).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let thumbnail = UIGraphicsImageRenderer(size: small, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: small))
+        }
+        guard let cg = thumbnail.cgImage else { return nil }
+        // Rayon exprimé en pixels de vignette : la photo remplit l'écran (scaledToFill).
+        let pointsPerPixel = max(displaySize.width / small.width, displaySize.height / small.height)
+        let input = CIImage(cgImage: cg)
+        let filter = CIFilter.gaussianBlur()
+        filter.inputImage = input
+        filter.radius = Float(radiusPoints / max(pointsPerPixel, 0.0001))
+        // Bords non étendus : comme le flou SwiftUI, ils s'estompent vers le fond noir.
+        guard let output = filter.outputImage,
+              let result = ImageProcessor.context.createCGImage(output, from: input.extent) else { return nil }
+        return UIImage(cgImage: result)
     }
 }

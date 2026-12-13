@@ -189,6 +189,35 @@ final class DirectCaptureTests: XCTestCase {
         XCTAssertEqual(copy.retainedMediaIDs, [base.id])
     }
 
+    /// RG-150/RG-154 : métadonnées de capture et ordre de superposition survivent à l'enregistrement, et un
+    /// ancien fichier sans ces clés reste lisible sans rien inventer.
+    func testRG150CaptureMetadataSurvivesSaveAndOldFilesStayReadable() throws {
+        var photo = SlidePhoto(origin: CGPoint(x: 3, y: 4), width: 200, aspect: 1.5)
+        photo.captureWarning = "Vue complémentaire"
+        photo.captureMediaID = UUID()
+        photo.captureMediaHistory = [UUID(), UUID()]
+        photo.captureComposite = true
+        photo.layerOrder = 3 // RG-154 : ordre de superposition conservé
+        let decoded = try JSONDecoder().decode(SlidePhoto.self, from: JSONEncoder().encode(photo))
+        XCTAssertEqual(decoded, photo)
+        XCTAssertEqual(decoded.layerOrder, 3)
+        XCTAssertEqual(decoded.retainedMediaIDs, photo.retainedMediaIDs)
+
+        let plain = SlidePhoto(origin: .zero, width: 120, aspect: 1)
+        let plainData = try JSONEncoder().encode(plain)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: plainData) as? [String: Any]).keys
+        for key in ["captureWarning", "captureMediaID", "captureMediaHistory", "captureComposite", "layerOrder"] {
+            XCTAssertFalse(keys.contains(key), "Clé \(key) écrite sans valeur")
+        }
+        let old = try JSONDecoder().decode(SlidePhoto.self, from: plainData)
+        XCTAssertNil(old.captureWarning)
+        XCTAssertNil(old.captureMediaID)
+        XCTAssertNil(old.captureMediaHistory)
+        XCTAssertNil(old.captureComposite)
+        XCTAssertNil(old.layerOrder)
+        XCTAssertEqual(old.mediaID, plain.id)
+    }
+
     func testRG148CompositeCopyPreservesAllMedia() throws {
         var photo = SlidePhoto(origin: .zero, width: 200, aspect: 1.5)
         photo.captureMediaID = UUID()
