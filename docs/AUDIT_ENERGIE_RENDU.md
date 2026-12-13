@@ -173,6 +173,12 @@ Trait en direct sans allocation par image (`LiveStrokeRenderer`) :
 - la réserve suit le profil d'énergie (`idlePoolBytes` : 0 en arrière-plan, sous pression mémoire ou à marge critique) ;
 - restent : ensemble de résidence persistant (ME-08), objets de commande par geste, réserve de textures de `Metal4TileRenderer` et `MetalInkTileCache`. Aucun gain physique revendiqué avant mesure sur iPad.
 
+### Avancement — RTI-09 (13/12/2026, candidat) : ME-08 pour le trait en direct
+
+- un ensemble de résidence par geste (`MetalResidencyCache`) au lieu d'un ensemble neuf par image ; validé (`commit`) seulement si son contenu change. Avec les textures recyclées par RTI-08, une image de trait en régime établi ne crée ni ne valide aucun ensemble ;
+- tenue pure et testée (`ResidencyAging`) : un objet inutilisé plus de 2 soumissions est retiré, 64 objets au plus, jamais un objet nécessaire à la soumission en cours ; retrait sûr car chaque soumission du geste attend la fin GPU avant la suivante ;
+- non appliqué (volontairement) au compositeur et aux facteurs de surligneur : leurs cibles sont des surfaces d'affichage (`CAMetalDrawable`) qu'il ne faut pas retenir. Piste : l'ensemble de résidence propre à chaque `CAMetalLayer` (Metal 4), à prototyper et mesurer.
+
 ## 6. Mesurer
 
 - Protocole : `docs/PERFORMANCE_METAL.md` § 2. Même iPad, même build Release, mêmes carnets 10/100/500 pages, Normal puis Metal, 5 fois

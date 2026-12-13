@@ -64,6 +64,7 @@ final class LiveStrokeRenderer {
         let table: any MTL4ArgumentTable
         let pipeline: any MTLComputePipelineState
         let buffer: any MTLBuffer
+        let residency: MetalResidencyCache?
         let dispatches: [Dispatch]
     }
     private struct Encoded: @unchecked Sendable { let residency: any MTLResidencySet }
@@ -99,6 +100,9 @@ final class LiveStrokeRenderer {
     /// RTI-08 : un seul tampon de segments par geste, réutilisé à chaque image. Sûr : une seule
     /// mise à jour à la fois (`busy`) et chacune attend la fin du GPU avant de rendre la main.
     private var staging: MetalBufferPool.Allocation?
+    /// RTI-09 : un ensemble de résidence par geste, mis à jour seulement quand ses textures
+    /// changent (nil si sa création échoue : retour à un ensemble neuf par soumission).
+    private let residency: MetalResidencyCache?
     private var generation = UUID()
     private var busy = false
     private(set) var submissions = 0
@@ -135,6 +139,7 @@ final class LiveStrokeRenderer {
         self.table = table
         self.pipeline = pipeline
         self.dummies = dummies
+        self.residency = MetalResidencyCache(device: device)
         self.plan = LiveStrokePlan(grid: grid, smoothCurves: smoothCurves)
     }
 
@@ -307,7 +312,8 @@ final class LiveStrokeRenderer {
         if !dispatches.isEmpty, let buffer {
             defer { allocator.reset() }
             let encoded = try await Self.encode(EncodingJob(device: device, command: command,
-                allocator: allocator, table: table, pipeline: pipeline, buffer: buffer, dispatches: dispatches))
+                allocator: allocator, table: table, pipeline: pipeline, buffer: buffer,
+                residency: residency, dispatches: dispatches))
             try Task.checkCancellation()
             guard token == generation, scheduler.maySubmit(permit) else { throw Failure.obsolete }
             submissions += 1
@@ -332,14 +338,23 @@ final class LiveStrokeRenderer {
 
     @concurrent nonisolated private static func encode(_ job: EncodingJob) async throws -> Encoded {
         try Task.checkCancellation()
-        let residency = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
-        residency.addAllocation(job.buffer)
+        var allocations: [any MTLAllocation] = [job.buffer]
         for item in job.dispatches {
-            residency.addAllocation(item.previous)
-            residency.addAllocation(item.stable)
-            residency.addAllocation(item.preview)
+            allocations.append(item.previous)
+            allocations.append(item.stable)
+            allocations.append(item.preview)
         }
-        residency.commit()
+        // RTI-09 : sûr de retirer d'anciennes textures ici, car la soumission précédente de ce
+        // geste est terminée côté GPU (mises à jour sérialisées, feedback attendu).
+        let residency: any MTLResidencySet
+        if let cache = job.residency {
+            residency = cache.prepare(allocations)
+        } else {
+            let fresh = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+            for allocation in allocations { fresh.addAllocation(allocation) }
+            fresh.commit()
+            residency = fresh
+        }
         job.command.beginCommandBuffer(allocator: job.allocator)
         job.command.useResidencySet(residency)
         guard let encoder = job.command.makeComputeCommandEncoder() else {

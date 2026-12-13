@@ -435,3 +435,32 @@ do {
 }
 require(released == nil, "a refused object is freed, never leaked")
 print("PASS: bounded live stroke resource pool")
+
+
+// RTI-09 : ensemble de résidence persistant, validé seulement quand son contenu change.
+var residencyPlan = ResidencyAging<Int>(keepIdle: 2, capacity: 4)
+let firstFrame = residencyPlan.update(needed: [1, 2, 3])
+require(firstFrame.added == [1, 2, 3] && firstFrame.removed.isEmpty, "first submission adds what it needs")
+require(residencyPlan.update(needed: [1, 2, 3]).isEmpty, "steady stroke: nothing to commit")
+let pingPong = residencyPlan.update(needed: [1, 3, 4])
+require(pingPong.added == [4] && pingPong.removed.isEmpty, "recycled texture added, idle one kept")
+require(residencyPlan.update(needed: [1, 3, 4]).isEmpty && residencyPlan.contains(2), "idle object kept for keepIdle submissions")
+let aged = residencyPlan.update(needed: [1, 3, 4])
+require(aged.removed == [2] && aged.added.isEmpty && !residencyPlan.contains(2), "idle object removed after keepIdle")
+require(residencyPlan.update(needed: [1, 2, 3, 4]).added == [2], "removed object can come back")
+let crowded = residencyPlan.update(needed: [5])
+require(crowded.added == [5] && residencyPlan.count <= 4 && residencyPlan.contains(5), "capacity respected, needed object kept")
+var largeFrame = ResidencyAging<Int>(keepIdle: 2, capacity: 2)
+let oversized = largeFrame.update(needed: [1, 2, 3])
+require(oversized.removed.isEmpty && largeFrame.count == 3, "needed objects are never removed, even above capacity")
+let shrink = largeFrame.update(needed: [9])
+require(shrink.removed.count == 2 && largeFrame.count == 2 && largeFrame.contains(9), "capacity evicts idle objects first")
+var noIdle = ResidencyAging<Int>(keepIdle: 0, capacity: 8)
+_ = noIdle.update(needed: [1])
+require(noIdle.update(needed: [2]).removed == [1], "keepIdle 0 releases at the next submission")
+require(noIdle.removeAll() == [2] && noIdle.count == 0, "removeAll empties the set")
+var churn = ResidencyAging<Int>(keepIdle: 2, capacity: 16)
+var peak = 0
+for frame in 0..<500 { _ = churn.update(needed: [frame, frame + 1_000]); peak = max(peak, churn.count) }
+require(peak <= 6, "new textures every frame (no pool) stay bounded")
+print("PASS: persistent residency set plan")

@@ -813,7 +813,7 @@ Garde le **flash désactivé** (il se reflète sur l'écran ; c'est le réglage 
 
 ## 🛠 Pour les curieux : comment c'est fait
 
-**Énergie** : [`docs/AUDIT_ENERGIE_RENDU.md`](docs/AUDIT_ENERGIE_RENDU.md) décrit ce qu'il faut changer pour que l'option *Moteur graphique › Metal* rende toute l'app ultra économe en batterie tout en restant fluide (120 Hz au stylet, netteté intacte). Depuis le lot RTI-08, le trait en direct du mode Metal ne crée plus de texture ni de tampon à chaque image : il réutilise une petite réserve bornée, vidée en arrière-plan. Il donne le contrat du mode Metal, l'architecture cible tout-GPU, un plan en cinq lots et les mesures à faire. Il analyse aussi pourquoi le mode Metal actuel n'économise pas encore.
+**Énergie** : [`docs/AUDIT_ENERGIE_RENDU.md`](docs/AUDIT_ENERGIE_RENDU.md) décrit ce qu'il faut changer pour que l'option *Moteur graphique › Metal* rende toute l'app ultra économe en batterie tout en restant fluide (120 Hz au stylet, netteté intacte). Depuis le lot RTI-08, le trait en direct du mode Metal ne crée plus de texture ni de tampon à chaque image : il réutilise une petite réserve bornée, vidée en arrière-plan. Depuis RTI-09, il garde aussi sa liste de ressources GPU (« ensemble de résidence ») d'une image à l'autre et ne la met à jour que si elle change. Il donne le contrat du mode Metal, l'architecture cible tout-GPU, un plan en cinq lots et les mesures à faire. Il analyse aussi pourquoi le mode Metal actuel n'économise pas encore.
 
 **Tests** : la batterie de tests de l'app est dans [`docs/TESTS.md`](docs/TESTS.md) : un **test rapide** (≈ 20 min, à faire à chaque nouvelle version) et une **campagne complète** (≈ 2 h), avec un journal où noter les résultats. Une partie des vérifications tourne toute seule à chaque compilation. La campagne iPad simulé compile une seule fois les binaires de test puis les répartit en quatre groupes indépendants de durées voisines (compagnon/couvertures, dessin/barre avec les tests d'encre, mode cours, clavier/volets), sans retirer de scénarios. Les attentes des tests guettent l'état réel de l'écran plutôt que des pauses fixes, quand la pause ne fait pas partie du scénario. La validation globale exige la réussite de chaque groupe ; les groupes en échec sont relançables indépendamment.
 
@@ -849,6 +849,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 13/12/2026 — Metal expérimental (RTI-09) : pendant l'écriture, la carte graphique garde la même liste de ressources d'une image à l'autre au lieu d'en reconstruire une à chaque image ; elle n'est mise à jour que si elle change. Rendu identique, mode Normal inchangé. Essais iPad nécessaires.
 
 - 13/12/2026 — Metal expérimental (RTI-08) : pendant l'écriture, le trait en direct réutilise ses textures et un seul tampon par geste au lieu d'en recréer à chaque image ; moins de travail du processeur et de la mémoire à chaque trait. Rendu identique ; réserve vidée en arrière-plan et quand la mémoire manque. Mode Normal inchangé. Essais iPad nécessaires.
 

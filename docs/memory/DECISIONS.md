@@ -571,3 +571,5 @@ Parents Git : main 998007be401db6d298b4c71bc689f98beabb7728, P2 6e63191e78db0271
 
 - **13/12/2026 — RTI-08** : supprimer les allocations Metal par image du trait en direct par une réserve bornée et explicite (pas de minuterie), alimentée uniquement par le dernier propriétaire. Réutilisation limitée au budget global et à un format identique ; une texture réutilisée n'est publiée qu'après réécriture complète par le shader. Tampon de segments unique par geste, sûr parce que les mises à jour sont sérialisées et attendent la fin du GPU. Réserve plafonnée par `idlePoolBytes` (0 en arrière-plan ou sous pression).
 
+- **13/12/2026 — RTI-09** : ME-08 appliqué d'abord au seul trait en direct (soumissions sérialisées et attendues, textures toutes internes). Les ensembles du compositeur et des facteurs restent par soumission tant qu'une solution ne retenant pas les drawables (résidence propre au `CAMetalLayer`) n'est pas prototypée et mesurée.
+
