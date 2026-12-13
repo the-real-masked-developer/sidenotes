@@ -813,7 +813,7 @@ Garde le **flash désactivé** (il se reflète sur l'écran ; c'est le réglage 
 
 ## 🛠 Pour les curieux : comment c'est fait
 
-**Énergie** : [`docs/AUDIT_ENERGIE_RENDU.md`](docs/AUDIT_ENERGIE_RENDU.md) décrit ce qu'il faut changer pour que l'option *Moteur graphique › Metal* rende toute l'app ultra économe en batterie tout en restant fluide (120 Hz au stylet, netteté intacte). Il donne le contrat du mode Metal, l'architecture cible tout-GPU, un plan en cinq lots et les mesures à faire. Il analyse aussi pourquoi le mode Metal actuel n'économise pas encore.
+**Énergie** : [`docs/AUDIT_ENERGIE_RENDU.md`](docs/AUDIT_ENERGIE_RENDU.md) décrit ce qu'il faut changer pour que l'option *Moteur graphique › Metal* rende toute l'app ultra économe en batterie tout en restant fluide (120 Hz au stylet, netteté intacte). Depuis le lot RTI-08, le trait en direct du mode Metal ne crée plus de texture ni de tampon à chaque image : il réutilise une petite réserve bornée, vidée en arrière-plan. Il donne le contrat du mode Metal, l'architecture cible tout-GPU, un plan en cinq lots et les mesures à faire. Il analyse aussi pourquoi le mode Metal actuel n'économise pas encore.
 
 **Tests** : la batterie de tests de l'app est dans [`docs/TESTS.md`](docs/TESTS.md) : un **test rapide** (≈ 20 min, à faire à chaque nouvelle version) et une **campagne complète** (≈ 2 h), avec un journal où noter les résultats. Une partie des vérifications tourne toute seule à chaque compilation. La campagne iPad simulé compile une seule fois les binaires de test puis les répartit en quatre groupes indépendants de durées voisines (compagnon/couvertures, dessin/barre avec les tests d'encre, mode cours, clavier/volets), sans retirer de scénarios. Les attentes des tests guettent l'état réel de l'écran plutôt que des pauses fixes, quand la pause ne fait pas partie du scénario. La validation globale exige la réussite de chaque groupe ; les groupes en échec sont relançables indépendamment.
 
@@ -850,11 +850,14 @@ Sidenotes/
 
 ## 📝 Journal des versions
 
+- 13/12/2026 — Metal expérimental (RTI-08) : pendant l'écriture, le trait en direct réutilise ses textures et un seul tampon par geste au lieu d'en recréer à chaque image ; moins de travail du processeur et de la mémoire à chaque trait. Rendu identique ; réserve vidée en arrière-plan et quand la mémoire manque. Mode Normal inchangé. Essais iPad nécessaires.
+
 - 13/12/2026 — RG-152/153 (candidat) : nouveau moteur de prise automatique des diapos (caméra déportée et iPad). Une personne devant l'écran, les bandes de rafraîchissement et l'écran noir ne déclenchent plus de photo ; une diapo masquée reçoit une photo de secours, remplacée dès que la vue se dégage, sans rafale. En veille, aperçu figé et caméra ralentie ; reprise automatique si la caméra est interrompue ou si l'iPhone chauffe ; plus de minuterie qui réveille l'app toutes les 5 s. À vérifier sur appareil (COURS-12, 38 à 43).
 
 - 13/12/2026 — RG-150/154 : les avertissements et révisions des photos de cours, ainsi que l'ordre de superposition des photos (premier plan / arrière-plan), sont de nouveau conservés quand on ferme et rouvre un carnet. Les anciens carnets restent lisibles.
 
 - 13/12/2026 — RG-151 (candidat) : interface plus sobre en batterie, apparence identique : halos du fond et flou derrière les photos calculés une fois au lieu d'à chaque image, clignement du compagnon coupé en économie d'énergie ou pendant un geste, sablier de lecture borné ; en profil Endurance, le tracé Metal reste à 60 images/s. Autonomie à mesurer sur iPad.
+
 
 - 12/12/2026 — RG-146 (candidat) : capture de secours, recherche d'une meilleure vue, contrôle heuristique du cliché et rognage post-photo ; les prises incertaines sont conservées et signalées. Le meilleur secours peut être envoyé à la diapo suivante ou à la fin du cours ; une vue complémentaire peut être conservée si elle révèle une autre portion de texte. Les avertissements restent accessibles dans Texte de la diapo. Validation sur appareil nécessaire.
 

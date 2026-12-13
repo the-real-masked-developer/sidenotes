@@ -569,3 +569,5 @@ Parents Git : main 998007be401db6d298b4c71bc689f98beabb7728, P2 6e63191e78db0271
 - 13/12/2026 — CI (Claude) : `tests/QualityChecks` compilé avec `-O` dans build-ipa.yml et `scripts/ci_modules.py` (même optimisation que l'app). Sans optimisation, les scénarios simulés RG-152 prenaient ≈ 3 min ; avec, quelques secondes. Aucun contrôle retiré ; `require` reste actif en -O (pas d'`assert` dans le code testé).
 - 13/12/2026 — Caméra déportée : ping de veille de 10 s conservé (le lien Wi-Fi direct pourrait être fermé par le système avec un intervalle plus long) ; à réévaluer avec une mesure sur appareil.
 
+- **13/12/2026 — RTI-08** : supprimer les allocations Metal par image du trait en direct par une réserve bornée et explicite (pas de minuterie), alimentée uniquement par le dernier propriétaire. Réutilisation limitée au budget global et à un format identique ; une texture réutilisée n'est publiée qu'après réécriture complète par le shader. Tampon de segments unique par geste, sûr parce que les mises à jour sont sérialisées et attendent la fin du GPU. Réserve plafonnée par `idlePoolBytes` (0 en arrière-plan ou sous pression).
+

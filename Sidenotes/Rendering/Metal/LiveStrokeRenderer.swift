@@ -11,9 +11,33 @@ import CoreGraphics
 final class LiveStrokeRenderer {
     enum Failure: Error { case unavailable, invalidGeometry, budget, busy, obsolete, encoding, gpu }
 
-    private struct Surface {
+    /// Format d'une texture R8 réutilisable (taille exacte et mode de stockage).
+    fileprivate struct SurfaceKey: Hashable, Sendable {
+        let width: Int
+        let height: Int
+        let storage: UInt
+    }
+    /// Texture et lease restent ensemble, y compris au repos dans la réserve.
+    fileprivate struct Recycled {
         let texture: any MTLTexture
         let lease: MarkerSurfaceBudget.Lease
+    }
+    fileprivate typealias SurfaceHandle = RenderPooled<SurfaceKey, Recycled>
+    /// RTI-08 : la texture revient à la réserve quand plus aucune tuile, couverture publiée ni
+    /// commande en vol ne retient son propriétaire. Elle est entièrement réécrite avant d'être publiée.
+    private struct Surface {
+        let handle: SurfaceHandle
+        var texture: any MTLTexture { handle.item.texture }
+    }
+    /// RTI-08 : réserve partagée entre gestes. Bornée par le profil d'énergie (vidée en arrière-plan
+    /// et sous pression mémoire) ; les textures au repos gardent leur lease dans le budget global.
+    private static let surfacePool = RenderResourcePool<SurfaceKey, Recycled>(
+        byteLimit: 2 * 1024 * 1024, countLimit: 64)
+
+    /// Appelé par `RenderEnergyEnvironment` à chaque changement de profil.
+    static func setIdleSurfaceLimit(_ bytes: Int) {
+        let evicted = surfacePool.setByteLimit(min(bytes, 2 * 1024 * 1024))
+        withExtendedLifetime(evicted) {}
     }
     private struct Tile {
         var stable: Surface?
@@ -28,7 +52,8 @@ final class LiveStrokeRenderer {
         let previous: any MTLTexture
         let stable: any MTLTexture
         let preview: any MTLTexture
-        let buffer: any MTLBuffer
+        /// Début du bloc en-tête + segments de cette tuile dans le tampon de segments partagé.
+        let offset: Int
         let width: Int
         let height: Int
     }
@@ -38,6 +63,7 @@ final class LiveStrokeRenderer {
         let allocator: any MTL4CommandAllocator
         let table: any MTL4ArgumentTable
         let pipeline: any MTLComputePipelineState
+        let buffer: any MTLBuffer
         let dispatches: [Dispatch]
     }
     private struct Encoded: @unchecked Sendable { let residency: any MTLResidencySet }
@@ -70,6 +96,9 @@ final class LiveStrokeRenderer {
     private let dummies: [Surface]
     private var plan: LiveStrokePlan
     private var tiles: [RenderTile: Tile] = [:]
+    /// RTI-08 : un seul tampon de segments par geste, réutilisé à chaque image. Sûr : une seule
+    /// mise à jour à la fois (`busy`) et chacune attend la fin du GPU avant de rendre la main.
+    private var staging: MetalBufferPool.Allocation?
     private var generation = UUID()
     private var busy = false
     private(set) var submissions = 0
@@ -111,6 +140,15 @@ final class LiveStrokeRenderer {
 
     private static func makeSurface(device: any MTLDevice, width: Int, height: Int,
                                     storage: MTLStorageMode, budget: MarkerSurfaceBudget) -> Surface? {
+        let key = SurfaceKey(width: width, height: height, storage: storage.rawValue)
+        // Seul le budget global partage la réserve (les tests physiques gardent leur propre budget).
+        let pool: RenderResourcePool<SurfaceKey, Recycled>? = budget === MarkerSurfaceBudget.shared ? surfacePool : nil
+        if let pool, let recycled = pool.take(key) {
+            if recycled.texture.device === device, recycled.texture.width == width, recycled.texture.height == height {
+                return Surface(handle: SurfaceHandle(item: recycled, key: key, bytes: recycled.lease.bytes, pool: pool))
+            }
+            // Autre device (jamais en pratique) : la texture est simplement libérée.
+        }
         guard budget.canAcquire(width * height) else { return nil }
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm,
                                                                   width: width, height: height, mipmapped: false)
@@ -118,14 +156,29 @@ final class LiveStrokeRenderer {
         descriptor.usage = [.shaderRead, .shaderWrite]
         guard let texture = device.makeTexture(descriptor: descriptor),
               let lease = budget.acquire(max(width * height, texture.allocatedSize)) else { return nil }
-        return Surface(texture: texture, lease: lease)
+        return Surface(handle: SurfaceHandle(item: Recycled(texture: texture, lease: lease), key: key,
+                                             bytes: lease.bytes, pool: pool))
+    }
+
+    /// Tampon de segments d'au moins `bytes` octets, réutilisé tant qu'il suffit. Capacité arrondie à
+    /// une puissance de deux (≥ 4 Kio) pour que la réserve de tampons le resserve d'un geste à l'autre.
+    private func stagingBuffer(bytes: Int) -> (any MTLBuffer)? {
+        if let staging, staging.buffer.length >= bytes { return staging.buffer }
+        guard bytes > 0, bytes <= 64 * 1024 * 1024 else { return nil }
+        var capacity = 4096
+        while capacity < bytes { capacity *= 2 }
+        staging = nil                      // l'ancien tampon retourne à la réserve avant d'en demander un autre
+        guard let allocation = MetalBufferPool.shared.acquire(device: device, bytes: capacity, budget: budget) else { return nil }
+        staging = allocation
+        return allocation.buffer
     }
 
     /// Une texture exposée est immuable ; le lease accompagne la texture
     /// jusqu'au consommateur. Pas de propriété sur la texture seule.
     struct Coverage {
         let texture: any MTLTexture
-        fileprivate let lease: MarkerSurfaceBudget.Lease
+        /// Propriétaire de la texture (réserve RTI-08) : tant qu'il vit, la texture n'est jamais réutilisée.
+        fileprivate let owner: AnyObject
 
         /// Transfert de propriété dérivée vers RTI-03 : la même texture R8
         /// et le même lease, sans colorisation CPU ni copie intermédiaire.
@@ -133,7 +186,7 @@ final class LiveStrokeRenderer {
         func inkLayer(color: SIMD4<Float>, tilePlacement: CGRect? = nil) -> MetalAnnotationResources.Texture? {
             guard texture.pixelFormat == .r8Unorm,
                   [color.x, color.y, color.z, color.w].allSatisfy({ $0.isFinite && (0...1).contains($0) }) else { return nil }
-            return MetalAnnotationResources.Texture(texture: texture, owner: lease, coverageColor: color,
+            return MetalAnnotationResources.Texture(texture: texture, owner: owner, coverageColor: color,
                                                     tilePlacement: tilePlacement)
         }
     }
@@ -141,7 +194,7 @@ final class LiveStrokeRenderer {
     /// Ne jamais enregistrer la queue provisoire dans le cache de page.
     /// Le caller doit avoir promu tous les échantillons réels avant handoff.
     func settledCoverage(for key: RenderTile) -> Coverage? {
-        tiles[key]?.stable.map { Coverage(texture: $0.texture, lease: $0.lease) }
+        tiles[key]?.stable.map { Coverage(texture: $0.texture, owner: $0.handle) }
     }
 
     var visibleTiles: [RenderTile] {
@@ -149,7 +202,7 @@ final class LiveStrokeRenderer {
     }
 
     func coverage(for key: RenderTile) -> Coverage? {
-        tiles[key]?.displayed.map { Coverage(texture: $0.texture, lease: $0.lease) }
+        tiles[key]?.displayed.map { Coverage(texture: $0.texture, owner: $0.handle) }
     }
 
     func reset() {
@@ -183,7 +236,19 @@ final class LiveStrokeRenderer {
         var proposed: [RenderTile: Tile] = [:]
         var dispatches: [Dispatch] = []
         var retained: [Surface] = []
-        var staging: [MarkerSurfaceBudget.Lease] = []
+        // RTI-08 : tous les blocs (en-tête + segments) dans un seul tampon réutilisé. Chaque bloc
+        // commence à un multiple de 256 octets : au-delà de l'alignement float4, la règle la plus
+        // stricte d'un tampon constant, pour un surcoût de quelques octets par tuile.
+        let headerSize = MemoryLayout<Header>.stride
+        let segmentSize = MemoryLayout<LiveStrokeSegment>.stride
+        func aligned(_ bytes: Int) -> Int { (bytes + 255) / 256 * 256 }
+        var totalBytes = 0
+        for change in updates where !change.append.isEmpty || !change.tail.isEmpty {
+            totalBytes += aligned(headerSize + (change.append.count + change.tail.count) * segmentSize)
+        }
+        let buffer: (any MTLBuffer)? = totalBytes > 0 ? stagingBuffer(bytes: totalBytes) : nil
+        if totalBytes > 0, buffer == nil { throw Failure.budget }
+        var offset = 0
         for change in updates {
             guard let rect = grid.rect(for: change.tile) else { throw Failure.invalidGeometry }
             let width = Int(rect.width), height = Int(rect.height)
@@ -207,21 +272,18 @@ final class LiveStrokeRenderer {
             // commande : réafficher le préfixe déjà validé, ou rien.
             guard writeStable || writePreview else { continue }
             let segments = change.append + change.tail
-            let headerSize = MemoryLayout<Header>.stride
-            let byteCount = headerSize + segments.count * MemoryLayout<LiveStrokeSegment>.stride
-            guard budget.canAcquire(byteCount),
-                  let buffer = device.makeBuffer(length: byteCount, options: .storageModeShared),
-                  let lease = budget.acquire(max(byteCount, buffer.allocatedSize)) else { throw Failure.budget }
-            staging.append(lease)
+            let byteCount = headerSize + segments.count * segmentSize
+            guard let buffer, offset >= 0, offset + byteCount <= buffer.length else { throw Failure.encoding }
             var header = Header(geometry: SIMD4(UInt32(rect.minX), UInt32(rect.minY),
                                                 UInt32(change.append.count), UInt32(change.tail.count)),
                                 flags: SIMD4(previous == nil ? 0 : 1, writeStable ? 1 : 0, writePreview ? 1 : 0, 0))
+            let block = buffer.contents().advanced(by: offset)
             withUnsafeBytes(of: &header) { raw in
-                if let address = raw.baseAddress { buffer.contents().copyMemory(from: address, byteCount: raw.count) }
+                if let address = raw.baseAddress { block.copyMemory(from: address, byteCount: raw.count) }
             }
             segments.withUnsafeBufferPointer { ptr in
                 if let address = ptr.baseAddress {
-                    buffer.contents().advanced(by: headerSize)
+                    block.advanced(by: headerSize)
                         .copyMemory(from: UnsafeRawPointer(address), byteCount: byteCount - headerSize)
                 }
             }
@@ -235,16 +297,17 @@ final class LiveStrokeRenderer {
             dispatches.append(Dispatch(previous: previous?.texture ?? dummies[0].texture,
                                         stable: stableTarget,
                                         preview: tile.preview?.texture ?? dummies[2].texture,
-                                        buffer: buffer, width: width, height: height))
+                                        offset: offset, width: width, height: height))
+            offset += aligned(byteCount)
         }
 
         // Les surfaces anciennes et nouvelles restent vivantes pendant le
         // feedback, même si reset/fermeture survient entre deux await.
-        defer { withExtendedLifetime((retained, proposed, staging, dispatches)) {} }
-        if !dispatches.isEmpty {
+        defer { withExtendedLifetime((retained, proposed, dispatches)) {} }
+        if !dispatches.isEmpty, let buffer {
             defer { allocator.reset() }
             let encoded = try await Self.encode(EncodingJob(device: device, command: command,
-                allocator: allocator, table: table, pipeline: pipeline, dispatches: dispatches))
+                allocator: allocator, table: table, pipeline: pipeline, buffer: buffer, dispatches: dispatches))
             try Task.checkCancellation()
             guard token == generation, scheduler.maySubmit(permit) else { throw Failure.obsolete }
             submissions += 1
@@ -270,11 +333,11 @@ final class LiveStrokeRenderer {
     @concurrent nonisolated private static func encode(_ job: EncodingJob) async throws -> Encoded {
         try Task.checkCancellation()
         let residency = try job.device.makeResidencySet(descriptor: MTLResidencySetDescriptor())
+        residency.addAllocation(job.buffer)
         for item in job.dispatches {
             residency.addAllocation(item.previous)
             residency.addAllocation(item.stable)
             residency.addAllocation(item.preview)
-            residency.addAllocation(item.buffer)
         }
         residency.commit()
         job.command.beginCommandBuffer(allocator: job.allocator)
@@ -290,8 +353,9 @@ final class LiveStrokeRenderer {
             job.table.setTexture(item.previous.gpuResourceID, index: 0)
             job.table.setTexture(item.stable.gpuResourceID, index: 1)
             job.table.setTexture(item.preview.gpuResourceID, index: 2)
-            job.table.setAddress(item.buffer.gpuAddress, index: 0)
-            job.table.setAddress(item.buffer.gpuAddress + UInt64(MemoryLayout<Header>.stride), index: 1)
+            let base = job.buffer.gpuAddress + UInt64(item.offset)
+            job.table.setAddress(base, index: 0)
+            job.table.setAddress(base + UInt64(MemoryLayout<Header>.stride), index: 1)
             encoder.setArgumentTable(job.table)
             encoder.dispatchThreads(threadsPerGrid: MTLSize(width: item.width, height: item.height, depth: 1),
                                     threadsPerThreadgroup: MTLSize(width: x, height: y, depth: 1))

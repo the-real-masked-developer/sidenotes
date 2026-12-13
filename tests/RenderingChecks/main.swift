@@ -394,3 +394,44 @@ require(LiveStrokeCadence.shouldOfferImmediately(now:1.009,last:1,displayFPS:120
 require(!LiveStrokeCadence.shouldOfferImmediately(now:1.009,last:1,displayFPS:60),"respect 60 Hz event cadence")
 require(LiveStrokeCadence.shouldOfferImmediately(now:1.017,last:1,displayFPS:60),"offer at 60 Hz")
 require(!LiveStrokeCadence.shouldOfferImmediately(now:0.9,last:1,displayFPS:120),"reject nonmonotonic clock")
+
+
+// RTI-08 : réserve bornée des textures du trait en direct (aucune allocation par image).
+final class PoolToken { let id: Int; init(_ id: Int) { self.id = id } }
+let resourcePool = RenderResourcePool<Int, PoolToken>(byteLimit: 100, countLimit: 3)
+require(resourcePool.take(1) == nil, "empty pool gives nothing")
+let tokenA = PoolToken(1)
+require(resourcePool.put(tokenA, key: 1, bytes: 40).isEmpty, "first deposit kept")
+require(resourcePool.take(2) == nil, "other format never reused")
+require(resourcePool.take(1) === tokenA && resourcePool.idleBytes == 0 && resourcePool.reuseCount == 1, "same object reused once")
+require(resourcePool.take(1) == nil, "an object leaves the pool only once")
+let oldest = PoolToken(2), middle = PoolToken(3), newest = PoolToken(4)
+resourcePool.put(oldest, key: 1, bytes: 40); resourcePool.put(middle, key: 1, bytes: 40)
+let byteEvicted = resourcePool.put(newest, key: 1, bytes: 40)
+require(byteEvicted.count == 1 && byteEvicted[0] === oldest && resourcePool.idleBytes == 80, "byte limit evicts the oldest")
+require(resourcePool.take(1) === newest, "most recent object first")
+let oversize = PoolToken(5)
+let refused = resourcePool.put(oversize, key: 1, bytes: 101)
+require(refused.count == 1 && refused[0] === oversize && resourcePool.idleCount == 1, "oversize object refused")
+require(resourcePool.put(PoolToken(6), key: 2, bytes: 0).count == 1, "zero-cost object refused")
+let countPool = RenderResourcePool<Int, PoolToken>(byteLimit: 1_000, countLimit: 2)
+countPool.put(PoolToken(7), key: 1, bytes: 1); countPool.put(PoolToken(8), key: 1, bytes: 1)
+require(countPool.put(PoolToken(9), key: 1, bytes: 1).count == 1 && countPool.idleCount == 2, "count limit")
+require(countPool.setByteLimit(0).count == 2 && countPool.idleCount == 0 && countPool.idleBytes == 0, "background drains the pool")
+require(countPool.put(PoolToken(10), key: 1, bytes: 1).count == 1, "nothing kept while the limit is zero")
+let disabledPool = RenderResourcePool<Int, PoolToken>(byteLimit: 1_000, countLimit: 0)
+require(disabledPool.put(PoolToken(11), key: 1, bytes: 1).count == 1, "zero count limit keeps nothing")
+let handlePool = RenderResourcePool<Int, PoolToken>(byteLimit: 100, countLimit: 4)
+let handled = PoolToken(12)
+do { _ = RenderPooled(item: handled, key: 3, bytes: 10, pool: handlePool) }
+require(handlePool.idleCount == 1 && handlePool.take(3) === handled, "last owner returns the object to the pool")
+do { _ = RenderPooled(item: PoolToken(13), key: 3, bytes: 10, pool: nil) }
+require(handlePool.idleCount == 0, "an object without a pool is simply released")
+weak var released: PoolToken?
+do {
+    let drained = RenderResourcePool<Int, PoolToken>(byteLimit: 0, countLimit: 4)
+    let token = PoolToken(14); released = token
+    _ = RenderPooled(item: token, key: 1, bytes: 10, pool: drained)
+}
+require(released == nil, "a refused object is freed, never leaked")
+print("PASS: bounded live stroke resource pool")

@@ -119,6 +119,8 @@ final class RenderEnergyEnvironment {
         MarkerSurfaceBudget.inkRasters.setLimit(next.inkRasterBytes)
         MarkerSurfaceBudget.drawableCount.setLimit(next.maxDrawableLayers)
         MetalBufferPool.shared.setIdleLimit(next.idlePoolBytes)
+        // RTI-08 : textures R8 du trait en direct au repos, vidées en arrière-plan et sous pression mémoire.
+        LiveStrokeRenderer.setIdleSurfaceLimit(next.idlePoolBytes)
         RenderEnergyScheduler.shared.setEnvironmentAllowed(next.allowed)
         RenderEnergyScheduler.drawableAdmission.setEnvironmentAllowed(next.allowed)
         if profile != next {

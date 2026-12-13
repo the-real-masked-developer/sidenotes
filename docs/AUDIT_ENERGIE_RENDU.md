@@ -165,6 +165,14 @@ Aucun pourcentage d'autonomie n'est promis avant les mesures du § 6.
 
 Chaque lot est livrable seul, avec repli Normal intact. Le moteur Normal reste le réglage par défaut jusqu'au lot 4.
 
+### Avancement — RTI-08 (13/12/2026, candidat)
+
+Trait en direct sans allocation par image (`LiveStrokeRenderer`) :
+- les textures R8 des tuiles (stable, aperçu, neutres) viennent d'une réserve bornée (`RenderResourcePool`, 2 Mio, 64 objets au plus) et y retournent quand plus aucune tuile, couverture publiée ni commande en vol ne les retient ; le shader réécrit chaque pixel avant publication ;
+- un seul tampon de segments par geste (pris dans `MetalBufferPool`, capacité en puissance de deux), réutilisé à chaque image, blocs alignés sur 256 octets, au lieu d'un `MTLBuffer` neuf par tuile et par image ;
+- la réserve suit le profil d'énergie (`idlePoolBytes` : 0 en arrière-plan, sous pression mémoire ou à marge critique) ;
+- restent : ensemble de résidence persistant (ME-08), objets de commande par geste, réserve de textures de `Metal4TileRenderer` et `MetalInkTileCache`. Aucun gain physique revendiqué avant mesure sur iPad.
+
 ## 6. Mesurer
 
 - Protocole : `docs/PERFORMANCE_METAL.md` § 2. Même iPad, même build Release, mêmes carnets 10/100/500 pages, Normal puis Metal, 5 fois
