@@ -110,12 +110,16 @@ final class DirectCaptureTests: XCTestCase {
         XCTAssertEqual(try queue.export(gone, to: files), 0)
 
         // Reprise après interruption (fichier copié, file pas encore vidée) : pas d'erreur, pas de doublon.
+        // Le nom suit la seconde de la prise : dans la même seconde que le premier export, c'est le même
+        // fichier (octets identiques), réutilisé ; plus tard, un nouveau fichier. Jamais de doublon.
+        let initialNames = Set(written.map(\.lastPathComponent))
         try queue.append(first, to: gone)
         let resumed = try XCTUnwrap(try queue.pending(gone).first)
-        try first.data.write(to: files.appendingPathComponent(
-            DirectCaptureQueuePolicy.exportName(queueFile: resumed.lastPathComponent, id: first.id, data: first.data)))
+        let resumedName = DirectCaptureQueuePolicy.exportName(queueFile: resumed.lastPathComponent, id: first.id, data: first.data)
+        try first.data.write(to: files.appendingPathComponent(resumedName))
         XCTAssertEqual(try queue.export(gone, to: files), 1)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: files.path).count, 3)
+        XCTAssertEqual(Set(try FileManager.default.contentsOfDirectory(atPath: files.path)), initialNames.union([resumedName]))
+        XCTAssertEqual(try Data(contentsOf: files.appendingPathComponent(resumedName)), first.data)
         XCTAssertTrue(try queue.pending(gone).isEmpty)
         // Même nom mais contenu différent : on n'écrase rien et la photo reste dans la file.
         try queue.append(second, to: gone)
