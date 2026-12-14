@@ -1143,6 +1143,44 @@ final class PageCompositionTests: XCTestCase {
         }
     }
 
+    /// RG-160 : le repli recadré du facteur (moteur Metal, pendant la gomme)
+    /// est placé sous une fusion parente comme le drawable. Hors des marques,
+    /// la page (ici une diapo bleue) doit rester visible, jamais un fond blanc.
+    @MainActor
+    func testRG160MarkerFactorCropNeverCoversPageInsideParentBlend() throws {
+        let mark = PageMarkerSource.Paint.vector(CGPath(rect: CGRect(x: 0, y: 0, width: 30, height: 24), transform: nil),
+                                                   UIColor(red: 1, green: 1, blue: 0, alpha: 0.4).cgColor)
+        let page = CGSize(width: 100, height: 24)
+        let bounds = CGRect(x: 0, y: 0, width: 80, height: 24)
+        let cut = InkEraser.coverage([CGPoint(x: 10, y: 12)], width: 8)
+        for dark in [false, true] {
+            let base = Color(.sRGB, red: 0.2, green: 0.4, blue: 0.9, opacity: 1).frame(width: page.width, height: page.height)
+            let renderer = ImageRenderer(content: base.overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    ZStack {
+                        PageMarkerFactorCrop(paints: [mark], dark: dark, erasure: cut, page: page, bounds: bounds)
+                    }
+                    .frame(width: bounds.width, height: bounds.height)
+                    .position(x: bounds.midX, y: bounds.midY)
+                    .blendMode(dark ? .screen : .multiply)
+                }
+                .frame(width: page.width, height: page.height, alignment: .topLeading)
+            }.compositingGroup())
+            renderer.scale = 1
+            let result = try XCTUnwrap(renderer.uiImage)
+            let page = [CGFloat(0.2), 0.4, 0.9]
+            for x in [10, 50, 70, 90] {
+                let p = try pixel(result, x: x)
+                for channel in 0..<3 {
+                    XCTAssertEqual(p[channel], page[channel], accuracy: 0.05,
+                                   "Mode sombre=\(dark), pixel=\(x), canal=\(channel) : la page doit rester visible")
+                }
+            }
+            let marked = try pixel(result, x: 22)
+            XCTAssertGreaterThan(abs(marked[dark ? 0 : 2] - page[dark ? 0 : 2]), 0.2, "Mode sombre=\(dark) : surlignage visible")
+        }
+    }
+
     @MainActor
     func testEraserDiameterMasksAndConcurrentMerge() throws {
         let samples: [(CGPoint, TimeInterval, CGFloat)] = (0...40).map {

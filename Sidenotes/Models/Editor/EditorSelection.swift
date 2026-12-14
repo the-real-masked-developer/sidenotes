@@ -225,6 +225,18 @@ extension NotebookEditorModel {
     }
 
     func directInsertionFrame(on page: UUID) -> CGRect? {
+        if let preview = directDragPreview, let selection, selection.lectureSourcePage == nil,
+           selection.pageID == page, selection.photos.count + selection.images.count == 1 {
+            // RG-162 : objet libre glissé ; même page (le lâcher se fait sur sa page).
+            let base: CGPoint
+            if let photo = selection.photos.first {
+                base = CGPoint(x: photo.origin.x + photo.width / 2, y: photo.origin.y + photo.imageHeight / 2)
+            } else if let image = selection.images.first, (image.rotation ?? 0) == 0 {
+                base = image.center
+            } else { return nil }
+            return freeDropFrame(center: CGPoint(x: base.x + preview.minX - selection.bounds.minX,
+                                                 y: base.y + preview.minY - selection.bounds.minY), on: page)
+        }
         guard let preview = directDragPreview, let selection,
               let source = selection.lectureSourcePage, let photo = selection.photos.first,
               let a = indexOfPage(source), let b = indexOfPage(page),
@@ -250,7 +262,7 @@ extension NotebookEditorModel {
         } else {
             // Même chemin que sélectionner puis glisser, avec insertion des diapos encadrées.
             withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeInOut(duration: 0.16)) {
-                transformSelection(to: preview)
+                transformSelection(to: preview, dropped: true)
                 finalizeSelection()
             }
         }
@@ -295,6 +307,16 @@ extension NotebookEditorModel {
                 return
             }
         }
+    }
+
+    /// RG-173 : sélectionne une zone de texte précise (mode objet : déplacer, redimensionner, A− / A+).
+    func selectBox(_ id: UUID, on page: UUID) {
+        finalizeSelection()
+        guard let box = textBoxes[page]?.first(where: { $0.id == id }), box.lectureNoteLayout == nil else { return }
+        let order = objectOrder(page)
+        if let list = boxesOnPage(page) { setBoxes(list.filter { $0.id != id }, on: page) }
+        startSelection(Selection(pageID: page, strokes: [], boxes: [box], images: [],
+                                 originalObjectOrder: order, bounds: .zero))
     }
 
     /// Mode objet : une image, une diapo, un tableau ou un texte touché est sélectionné SANS changer d'outil

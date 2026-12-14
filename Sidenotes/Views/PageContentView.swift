@@ -430,11 +430,8 @@ struct SideNoteCard: View {
         )
     }
 
-    /// Mots-clés en **gras** (Markdown simple renvoyé par l'IA).
-    static func styled(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(s)
-    }
+    /// Markdown renvoyé par l'IA mis en forme (RG-170 : même rendu que le volet IA).
+    static func styled(_ s: String) -> AttributedString { TextBoxText.rich(s) }
 }
 
 /// Images libres posées sur la page.

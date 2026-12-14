@@ -6,6 +6,7 @@ struct DirectPhotoView: View {
     let onFinish: () -> Void
     @State private var service = DirectCaptureService.shared
     @State private var cameraOpen = false
+    @State private var queueToDiscard: DirectCaptureService.PendingQueue?
 
     var body: some View {
         Group {
@@ -43,6 +44,13 @@ struct DirectPhotoView: View {
                             if service.hasUnsavedCapture {
                                 Button("Réessayer l'enregistrement de la dernière photo") { service.retryUnsavedCapture() }
                                     .buttonStyle(.borderedProminent)
+                            }
+                            if !service.otherQueues.isEmpty { otherQueues }
+                            if service.exporting {
+                                HStack { ProgressView(); Text("Enregistrement dans Fichiers…").font(.caption) }
+                            }
+                            if let notice = service.exportNotice {
+                                Text(notice).font(.caption).foregroundStyle(.green)
                             }
                             Text("Appareils à proximité").font(.headline)
                             if service.peers.isEmpty {
@@ -88,7 +96,7 @@ struct DirectPhotoView: View {
                                         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
                                     }
                                     .buttonStyle(PressStyle())
-                                    .disabled(service.hasUnsavedCapture || (service.pendingCount > 0 && service.destination?.device != id))
+                                    .disabled(service.hasUnsavedCapture)
                                 }
                             }
                             if let error = service.captureError {
@@ -112,6 +120,14 @@ struct DirectPhotoView: View {
         }
         .tint(.primary)
         .interactiveDismissDisabled()
+        .confirmationDialog("Supprimer ces photos de l'iPhone ?", isPresented: Binding(
+            get: { queueToDiscard != nil }, set: { if !$0 { queueToDiscard = nil } }
+        ), titleVisibility: .visible, presenting: queueToDiscard) { queue in
+            Button("Supprimer \(queue.count) photo(s)", role: .destructive) { service.discardQueue(queue); queueToDiscard = nil }
+            Button("Garder", role: .cancel) { queueToDiscard = nil }
+        } message: { queue in
+            Text("Elles n'ont pas encore rejoint « \(queue.target.title) ». Cette action est définitive : pour les conserver, choisis plutôt « Garder dans Fichiers ».")
+        }
         .onAppear {
             #if DEBUG
             // Le simulateur UI utilise des diapos d'exemple ; la connexion
@@ -138,9 +154,42 @@ struct DirectPhotoView: View {
             VStack(alignment: .leading, spacing: 20) {
                 Label("Carnet de destination", systemImage: "book.closed").font(.title2.bold())
                 Text(service.offeredDestination?.title ?? "").font(.headline)
-                Button("Envoyer vers ce carnet") { service.answerDestination(true) }
+                let previousGone = service.destinationState != .present
+                if let previous = service.destination, service.pendingCount > 0 {
+                    // RG-158 : les photos de l'ancien carnet ne bloquent plus le changement.
+                    // RG-169 : s'il a été supprimé sur l'iPad, le dire et proposer d'abord de les envoyer ici.
+                    Text(previousGone
+                         ? "« \(previous.title) » a été supprimé sur l'iPad\(service.destinationState == .trashed ? " (il est dans sa corbeille)" : ""). Ses \(service.pendingCount) photo(s) sont conservées sur l'iPhone : envoie-les dans ce carnet, ou plus tard dans Fichiers."
+                         : "\(service.pendingCount) photo(s) attendent encore « \(previous.title) ». Elles restent sur l'iPhone et partiront quand ce carnet sera rouvert sur l'iPad.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                let offersQueue = service.destination != nil && service.pendingCount > 0
+                if offersQueue && previousGone {
+                    Button("Envoyer ce carnet et les \(service.pendingCount) photo(s) en attente") {
+                        service.answerDestination(true, moveQueued: true)
+                    }
                     .buttonStyle(.borderedProminent)
                     .tint(.indigo)
+                    .accessibilityIdentifier("directCapture.acceptDestinationWithQueue")
+                }
+                if offersQueue && previousGone {
+                    Button("Envoyer vers ce carnet seulement") { service.answerDestination(true) }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("directCapture.acceptDestination")
+                } else {
+                    Button("Envoyer vers ce carnet") { service.answerDestination(true) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.indigo)
+                        .accessibilityIdentifier("directCapture.acceptDestination")
+                }
+                if offersQueue && !previousGone {
+                    Button("Envoyer aussi les \(service.pendingCount) photo(s) en attente dans ce carnet") {
+                        service.answerDestination(true, moveQueued: true)
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("directCapture.acceptDestinationWithQueue")
+                }
                 Button("Annuler", role: .cancel) { service.answerDestination(false) }
                     .buttonStyle(.bordered)
             }
@@ -151,6 +200,59 @@ struct DirectPhotoView: View {
             .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             .presentationBackground(Color(uiColor: .systemBackground))
             .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+extension DirectPhotoView {
+    /// RG-158 : photos restées pour un autre carnet ; rien n'est déplacé ni supprimé sans choix explicite.
+    fileprivate var otherQueues: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Photos en attente pour d'autres carnets").font(.headline)
+            Text("Elles partiront automatiquement quand leur carnet sera rouvert en réception sur l'iPad. Rien n'est supprimé sans ton accord.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(service.otherQueues) { queue in
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Label(queue.target.title, systemImage: queue.state == .present ? "tray.full" : "exclamationmark.triangle")
+                            .font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(Self.stateText(queue.state))
+                            .font(.caption).foregroundStyle(queue.state == .present ? Color.secondary : Color.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Text("\(queue.count)").font(.caption.monospacedDigit())
+                    Menu {
+                        if let current = service.destination {
+                            Button("Envoyer dans « \(current.title) »", systemImage: "arrow.right.doc.on.clipboard") {
+                                service.moveQueue(queue)
+                            }
+                            .disabled(service.hasUnsavedCapture)
+                        }
+                        // RG-169 : conserver sans carnet (carnet supprimé, iPad perdu…).
+                        Button("Garder dans Fichiers", systemImage: "folder") {
+                            Task { await service.exportQueue(queue) }
+                        }
+                        .disabled(service.exporting)
+                        Section {
+                            Button("Supprimer ces photos…", systemImage: "trash", role: .destructive) { queueToDiscard = queue }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle").padding(8) }
+                    .menuOrder(.fixed)
+                    .accessibilityLabel("Options des photos en attente")
+                }
+                .padding(12)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    /// RG-169 : où en est le carnet de ces photos.
+    static func stateText(_ state: DirectCaptureNotebookState) -> String {
+        switch state {
+        case .present: return "Partiront à la réouverture de ce carnet sur l'iPad."
+        case .trashed: return "Carnet dans la corbeille de l'iPad : restaure-le, envoie-les ailleurs ou garde-les dans Fichiers."
+        case .missing: return "Carnet supprimé sur l'iPad : envoie-les dans un autre carnet ou garde-les dans Fichiers."
         }
     }
 }
@@ -176,13 +278,13 @@ struct DirectCaptureCameraStatus: View {
                         Button { onSelect(peer.id) } label: {
                             Label(peer.label, systemImage: service.destination?.device == peer.id ? "checkmark.circle.fill" : "ipad")
                         }
-                        .disabled(!canSwitch || service.hasUnsavedCapture || (service.pendingCount > 0 && service.destination?.device != peer.id))
+                        .disabled(!canSwitch || service.hasUnsavedCapture)
                     }
                     ForEach(service.pairedDevices.filter { id in !service.peers.contains(where: { $0.id == id }) }, id: \.self) { id in
                         Button { onSelect(id) } label: {
                             Label(service.deviceLabel(id) + " · hors ligne", systemImage: "arrow.clockwise")
                         }
-                        .disabled(!canSwitch || service.hasUnsavedCapture || (service.pendingCount > 0 && service.destination?.device != id))
+                        .disabled(!canSwitch || service.hasUnsavedCapture)
                     }
                 } label: {
                     Image(systemName: "iphone.radiowaves.left.and.right").font(.title3).frame(width: 44, height: 44)

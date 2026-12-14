@@ -319,7 +319,7 @@ struct SlidePhoto: Codable, Identifiable, Equatable {
         for n in notes {
             var h = SideNoteLayout.header * scale + 2 * SideNoteLayout.padding * scale
             if n.showsDetailOnPage {
-                let plain = n.details.replacingOccurrences(of: "**", with: "") as NSString
+                let plain = AIMarkdown.plain(n.details) as NSString
                 let r = plain.boundingRect(with: CGSize(width: width - 2 * SideNoteLayout.padding * scale, height: .greatestFiniteMagnitude),
                                            options: [.usesLineFragmentOrigin, .usesFontLeading],
                                            attributes: [.font: font], context: nil)
@@ -327,7 +327,7 @@ struct SlidePhoto: Codable, Identifiable, Equatable {
                 continue
             }
             for b in n.bullets {
-                let plain = b.replacingOccurrences(of: "**", with: "") as NSString
+                let plain = AIMarkdown.plain(b) as NSString
                 let r = plain.boundingRect(with: CGSize(width: bulletWidth, height: .greatestFiniteMagnitude),
                                            options: [.usesLineFragmentOrigin, .usesFontLeading],
                                            attributes: [.font: font], context: nil)
@@ -594,8 +594,8 @@ struct TextBox: Codable, Identifiable, Equatable {
 extension TextBox {
     static let minFitSize: CGFloat = 6
 
-    /// Texte tel qu'affiché (sans les marques de gras des zones de l'IA).
-    var plainText: String { ai == true ? text.replacingOccurrences(of: "**", with: "") : text }
+    /// Texte tel qu'affiché (sans les marques markdown des zones de l'IA, RG-170).
+    var plainText: String { ai == true ? AIMarkdown.plain(text) : text }
 
     /// Hauteur de la zone (marges comprises) pour une taille de police donnée.
     func height(fontSize size: CGFloat) -> CGFloat {

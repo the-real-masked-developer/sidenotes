@@ -25,11 +25,11 @@ extension FolderContentView {
                                         .overlay(alignment: .topLeading) { if selecting { checkmark(selectedFolders.contains(f.id)) } }
                                 }
                                 .buttonStyle(PressStyle())
-                                // Appui long : sélection multiple ; puis glisser sur un dossier pour l'y ranger.
-                                // Posé avant le bouton ⋯ : maintenir ⋯ ouvre son menu sans lancer la sélection.
+                                // Appui long : le dossier se soulève ; glisser sur un dossier pour l'y ranger (RG-166).
+                                // Posé avant le bouton ⋯ : maintenir ⋯ ouvre son menu sans soulever le dossier.
                                 .simultaneousGesture(liftGesture(MoveItem(id: f.id, kind: .folder)))
                                 .overlay(alignment: .topTrailing) {
-                                    if !selecting { Menu { folderMenu(f) } label: { itemMenuLabel } }
+                                    if !selecting { Menu { folderMenu(f) } label: { itemMenuLabel }.menuOrder(.fixed) }
                                 }
                                 .overlay {
                                     if isDropTarget(f.id) {
@@ -39,7 +39,8 @@ extension FolderContentView {
                                             .allowsHitTesting(false)
                                     }
                                 }
-                                .scaleEffect(isDropTarget(f.id) ? 1.06 : 1)
+                                .scaleEffect(isDropTarget(f.id) ? 1.06 : (liftedID == f.id && dragItem == nil ? 1.04 : 1))
+                                .animation(reduceMotion ? nil : Motion.snappy, value: liftedID == f.id)
                                 .opacity(dragItem?.id == f.id ? 0.35 : 1)
                                 .background(GeometryReader { g in
                                     Color.clear.preference(key: DropFramesKey.self, value: [f.id: g.frame(in: .named("home"))])
@@ -61,7 +62,7 @@ extension FolderContentView {
                                 .accessibilityValue(notebookDescription(doc))
                                 .simultaneousGesture(liftGesture(MoveItem(id: doc.id, kind: .document)))
                                 .overlay(alignment: .topTrailing) {
-                                    if !selecting { Menu { menu(for: doc) } label: { itemMenuLabel } }
+                                    if !selecting { Menu { menu(for: doc) } label: { itemMenuLabel }.menuOrder(.fixed) }
                                 }
                                 .opacity(dragItem?.id == doc.id ? 0.35 : 1)
                                 .background(GeometryReader { g in
@@ -90,8 +91,15 @@ extension FolderContentView {
     
                 VStack(spacing: 8) {
                     if selecting {
-                        ScrollView(.horizontal, showsIndicators: false) { selectionBar }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                        // RG-167 : barre centrée au-dessus de la corbeille ; libellés,
+                        // puis icônes seules si la largeur manque (iPhone).
+                        ViewThatFits(in: .horizontal) {
+                            selectionBar(compact: false)
+                            selectionBar(compact: true)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 12)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     HStack(spacing: 10) {
                         Button { endSelection(); path.append(.trash) } label: {
@@ -201,19 +209,18 @@ extension FolderContentView {
                     } label: { Image(systemName: "plus.circle") }
                     .accessibilityLabel("Ajouter")
                     .tip("Ajouter", "Créer un carnet, un cours ou importer une sauvegarde.", icon: "plus.circle")
-                    if folderID == nil {
-                        Button { showSettings = true } label: {
-                            Image(systemName: "gearshape")
-                                .overlay(alignment: .topTrailing) {
-                                    if AppUpdater.shared.availableVersion != nil {
-                                        Circle().fill(.indigo).frame(width: 8, height: 8)
-                                            .offset(x: 4, y: -3)
-                                    }
+                    // RG-168 : les Réglages restent accessibles dans un dossier.
+                    Button { showSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .overlay(alignment: .topTrailing) {
+                                if AppUpdater.shared.availableVersion != nil {
+                                    Circle().fill(.indigo).frame(width: 8, height: 8)
+                                        .offset(x: 4, y: -3)
                                 }
-                        }
-                        .accessibilityLabel(AppUpdater.shared.availableVersion == nil ? "Réglages" : "Réglages, mise à jour disponible")
-                        .tip("Réglages", "Personnaliser l'application et gérer les sauvegardes.", icon: "gearshape")
+                            }
                     }
+                    .accessibilityLabel(AppUpdater.shared.availableVersion == nil ? "Réglages" : "Réglages, mise à jour disponible")
+                    .tip("Réglages", "Personnaliser l'application et gérer les sauvegardes.", icon: "gearshape")
                 }
             }
         )

@@ -15,7 +15,7 @@ extension NotebookEditorModel {
         for p in pagePhotos[page] ?? s.photos {
             let t = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !t.isEmpty { parts.append(t) }
-            for n in p.notes { parts.append("\(n.kind.title) : " + n.text.replacingOccurrences(of: "**", with: "")) }
+            for n in p.notes { parts.append("\(n.kind.title) : " + AIMarkdown.plain(n.text)) }
         }
         let pdf = s.ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isPDF, !pdf.isEmpty { parts.append(pdf) }
@@ -66,10 +66,10 @@ extension NotebookEditorModel {
         let n = (indexOfPage(page) ?? 0) + 1
         out.append("Page \(n)")
         for p in pagePhotos[page] ?? [] where !p.notes.isEmpty {
-            out.append(Self.notesText(p.notes).replacingOccurrences(of: "**", with: ""))
+            out.append(AIMarkdown.plain(Self.notesText(p.notes)))
         }
         for m in chat(page) {
-            out.append((m.role == .user ? "❓ " : "💬 ") + m.text.replacingOccurrences(of: "**", with: ""))
+            out.append((m.role == .user ? "❓ " : "💬 ") + AIMarkdown.plain(m.text))
         }
         return out.joined(separator: "\n\n")
     }

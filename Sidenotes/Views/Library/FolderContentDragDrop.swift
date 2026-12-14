@@ -5,8 +5,21 @@ import UniformTypeIdentifiers
 extension FolderContentView {
     // MARK: Glisser-déposer
 
-    /// Maintenir : sélection (comme avant). Puis glisser : le carnet ou dossier suit le doigt ;
-    /// relâcher sur un dossier l'y range (avec toute la sélection s'il en fait partie).
+    /// Éléments déplacés par un glissé : toute la sélection si l'élément tenu
+    /// en fait partie, sinon l'élément seul.
+    func movingSet(for item: MoveItem) -> (docs: Set<UUID>, folders: Set<UUID>) {
+        let inSelection = selecting && (item.kind == .document ? selectedDocs.contains(item.id)
+                                                                : selectedFolders.contains(item.id))
+        var docs: Set<UUID> = inSelection ? selectedDocs : []
+        var folders: Set<UUID> = inSelection ? selectedFolders : []
+        if item.kind == .document { docs.insert(item.id) } else { folders.insert(item.id) }
+        return (docs, folders)
+    }
+
+    /// Carnet maintenu : sélection (ACC-07). Dossier maintenu : il se soulève
+    /// pour être glissé, sans lancer la sélection (RG-166). Puis glisser :
+    /// l'élément suit le doigt ; relâcher sur un dossier l'y range (avec
+    /// toute la sélection s'il en fait partie).
     func liftGesture(_ item: MoveItem) -> some Gesture {
         LongPressGesture(minimumDuration: 0.4)
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .named("home")))
@@ -21,7 +34,9 @@ extension FolderContentView {
                     liftedID = item.id
                     // Le toucher qui termine l'appui long n'ouvre pas le carnet (sécurité : 2 s au plus).
                     suppressTapUntil = Date().addingTimeInterval(2)
-                    if item.kind == .folder { beginSelection(folder: item.id) } else { beginSelection(doc: item.id) }
+                    if item.kind == .folder {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    } else { beginSelection(doc: item.id) }
                 }
                 if let d {
                     if dragItem == nil, hypot(d.translation.width, d.translation.height) > 8 {
@@ -43,8 +58,7 @@ extension FolderContentView {
                 let target = currentDropTarget
                 withAnimation(Motion.snappy) { dragItem = nil }
                 guard let target else { return }
-                var docsToMove = selectedDocs, foldersToMove = selectedFolders
-                if item.kind == .document { docsToMove.insert(item.id) } else { foldersToMove.insert(item.id) }
+                var (docsToMove, foldersToMove) = movingSet(for: item)
                 if target == Self.trashDrop {
                     let saved = withAnimation(reduceMotion ? nil : Motion.snappy) {
                         store.trashItems(documents: docsToMove, folders: foldersToMove)
@@ -99,7 +113,8 @@ extension FolderContentView {
     @ViewBuilder
     var dragPreview: some View {
         if let item = dragItem {
-            let count = max(selectedDocs.count + selectedFolders.count, 1)
+            let moving = movingSet(for: item)
+            let count = moving.docs.count + moving.folders.count
             Group {
                 if item.kind == .folder, let f = store.folder(id: item.id) {
                     FolderIcon(folder: f).frame(width: 84, height: 70)

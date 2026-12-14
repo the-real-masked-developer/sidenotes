@@ -15,10 +15,12 @@ extension EditorScreen {
                     NotebookCanvas(model: model, topInset: chromeHeight + 10, headerBottom: headerHeight,
                                blocksInk: showMorePanel || showAddPanel || showQuickColors || showTablePicker,
                                toolOptionsOpen: showToolOptions,
+                               pagesPanelOpen: showPages,
                                hoverEnabled: scenePhase == .active && !showPhotoCamera && !showCapture
                                    && !showLecture && !showLectureCamera && !showDirectCamera && !showFlashcards
                                    && editing == nil && photoEdit == nil && photoAI == nil && photoText == nil,
                                onDismissToolOptions: { showToolOptions = false },
+                               onDismissPagesPanel: { withAnimation(Motion.snappy) { showPages = false } },
                                onAddLink: { page, point in
                                    linkURL = ""; linkTitle = ""; linkLocation = (page, point)
                                })

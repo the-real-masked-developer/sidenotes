@@ -94,6 +94,46 @@ final class EditorBoundaryTests: XCTestCase {
     }
 
     @MainActor
+    func testRG173CornerScalesTextSidesReflowAndChosenSizeStaysInPage() {
+        let controller = EditorSelectionController()
+        let page = UUID()
+        var box = TextBox(text: "**✦ Essentiel**\n• un\n• deux", center: CGPoint(x: 200, y: 200), width: 200,
+                          fontSize: 12, colorHex: "#2B2F3A")
+        box.ai = true
+        box.autoFit = true
+        let start = EditorSelectionController.bounds(of: EditorSelection(pageID: page, strokes: [], boxes: [box], images: [],
+                                                                         bounds: .zero), pageHeight: 842)
+        controller.selection = EditorSelection(pageID: page, strokes: [], boxes: [box], images: [], bounds: start)
+        // Coin tiré (×1,5) : le texte grandit avec la zone, comme dans l'aperçu du geste.
+        controller.transform(to: CGRect(x: start.minX, y: start.minY, width: start.width * 1.5, height: start.height * 1.5),
+                             pageHeight: 842)
+        XCTAssertEqual(controller.selection?.boxes[0].fontSize, 18)
+        XCTAssertEqual(controller.selection?.boxes[0].width ?? 0, 300, accuracy: 0.01)
+        // Côté tiré : plus large seulement, le texte garde sa taille.
+        let wide = controller.selection?.bounds ?? .zero
+        controller.transform(to: CGRect(x: wide.minX, y: wide.minY, width: wide.width * 1.3, height: wide.height), pageHeight: 842)
+        XCTAssertEqual(controller.selection?.boxes[0].fontSize, 18)
+        // Simple déplacement : taille inchangée.
+        let moved = controller.selection?.bounds ?? .zero
+        controller.transform(to: moved.offsetBy(dx: 30, dy: 40), pageHeight: 842)
+        XCTAssertEqual(controller.selection?.boxes[0].fontSize, 18)
+        // A+ sur une zone près du bas : la taille choisie s'affiche vraiment, la zone remonte dans la page.
+        var low = box
+        low.center.y = 800
+        XCTAssertLessThan(EditorSelectionController.shownFontSize(low, pageHeight: 842), 12)
+        let bigger = EditorSelectionController.resized(low, fontSize: 24, pageWidth: 595, pageHeight: 842, displayHeight: 842)
+        XCTAssertEqual(bigger.fontSize, 24)
+        XCTAssertEqual(EditorSelectionController.shownFontSize(bigger, pageHeight: 842), 24)
+        let frame = EditorSelectionController.frame(of: bigger, pageHeight: 842)
+        XCTAssertLessThanOrEqual(frame.maxY, 842 - PageMetrics.margin)
+        XCTAssertGreaterThanOrEqual(frame.minY, PageMetrics.margin / 2)
+        // Zone haute : A− garde le haut en place.
+        let smaller = EditorSelectionController.resized(box, fontSize: 10, pageWidth: 595, pageHeight: 842, displayHeight: 842)
+        XCTAssertEqual(EditorSelectionController.frame(of: smaller, pageHeight: 842).minY,
+                       EditorSelectionController.frame(of: box, pageHeight: 842).minY, accuracy: 0.01)
+    }
+
+    @MainActor
     func testRG88PaginationDoesNotLoseTextWhenPageCreationFails() {
         let controller = EditorRichTextController()
         let a = UUID(), b = UUID()

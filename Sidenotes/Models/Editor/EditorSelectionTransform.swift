@@ -134,7 +134,9 @@ extension NotebookEditorModel {
     }
 
     /// Applique le nouveau cadre (déplacement + mise à l'échelle uniforme). L'épaisseur des traits est conservée.
-    func transformSelection(to rect: CGRect) {
+    /// `dropped` : fin d'un glissé (pas d'un redimensionnement) ; un objet libre
+    /// lâché au centre d'un cadre libre y entre (RG-162).
+    func transformSelection(to rect: CGRect, dropped: Bool = false) {
         guard selection != nil else { return }
         applySelectionTransform(to: rect)
         relocateSelectionIfNeeded()
@@ -146,6 +148,7 @@ extension NotebookEditorModel {
         if var s = selection {
             s.bounds = selectionBounds(of: s)
             selection = s
+            if dropped, insertDroppedSelectionIntoFrame() { return }
             // Une diapo seule se réinsère au lâcher, pas au prochain toucher.
             if s.photos.count == 1, s.boxes.isEmpty, s.images.isEmpty, s.tables.isEmpty, s.strokes.isEmpty,
                let source = s.lectureSourcePage, let slot = s.photos[0].slot {

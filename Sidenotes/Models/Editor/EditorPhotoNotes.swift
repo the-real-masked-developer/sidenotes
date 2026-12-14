@@ -32,6 +32,17 @@ extension NotebookEditorModel {
         relayout()
     }
 
+    /// RG-173 : « Poser les notes dans la page » (volet IA) : la zone est créée si besoin, puis sélectionnée :
+    /// poignées visibles pour la déplacer, la redimensionner (coin : texte compris) et A− / A+ dans la mini-barre.
+    func placeAndSelectNotesBox(_ id: UUID) {
+        if !hasNotesBox(id) { toggleNotesBox(id) }
+        finalizeSelection()
+        guard let page = pageID(ofPhoto: id),
+              let box = (textBoxes[page] ?? []).first(where: { $0.sourcePhoto == id && $0.ai == true }) else { return }
+        if tool == .text { selectedBoxID = nil }      // pas de barre de l'outil Texte en même temps
+        selectBox(box.id, on: page)
+    }
+
     /// Texte de la zone de notes : un titre par note, puis ses puces (le gras de l'IA est gardé).
     static func notesText(_ notes: [SideNote]) -> String {
         notes.map { n in

@@ -266,13 +266,12 @@ struct MetalMarkerOverlay: View {
     private func factorFallback(_ snapshot: MarkerMetalPageCache.Snapshot,
                                 geometry: CGSize, bounds: CGRect, erasure: CGPath?) -> some View {
         let images = snapshot.tiles.compactMap { cache.image(for: $0, scale: snapshot.scene.scale) }
-        PageMarkerOverlay(paints: Array(source.paints.prefix(snapshot.paintCount)), dark: dark, erasure: erasure,
-                          committedTiles: images.count == snapshot.tiles.count ? images : nil,
-                          applyFinalBlend: false)
-            .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)
-            .offset(x: -bounds.minX, y: -bounds.minY)
-            .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
-            .clipped()
+        // RG-160 : le repli garde sa fusion propre (multiply/screen). Le
+        // `.blendMode` du parent ne s'applique pas toujours à un Canvas qui
+        // fixe le sien ; un repli « normal » montrait un rectangle blanc.
+        PageMarkerFactorCrop(paints: Array(source.paints.prefix(snapshot.paintCount)), dark: dark, erasure: erasure,
+                             committedTiles: images.count == snapshot.tiles.count ? images : nil,
+                             page: geometry, bounds: bounds)
     }
 }
 

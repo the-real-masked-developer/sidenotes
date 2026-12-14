@@ -140,8 +140,8 @@ struct EditorScreen: View {
             }
         }
         .onChange(of: model.hasLectureMode) { _, _ in
-            // Un nouveau cours s'ouvre avec son volet ; une fermeture reste valable
-            // pendant le cours courant, y compris au changement de page.
+            // RG-155 : un nouveau cours démarre volet fermé ; l'ouverture choisie
+            // reste valable pendant le cours courant, y compris au changement de page.
             model.aiPanelVisibilityOverride = nil
             model.aiPanelPhotoID = nil
         }

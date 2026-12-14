@@ -135,7 +135,7 @@ struct SelectionLayer: View {
                         }
                         .onEnded { v in
                             model.setObjectDrag(false)
-                            if let l = live { model.transformSelection(to: l) } else if hypot(v.translation.width, v.translation.height) <= 3 { tap(v.location) }
+                            if let l = live { model.transformSelection(to: l, dropped: true) } else if hypot(v.translation.width, v.translation.height) <= 3 { tap(v.location) }
                             live = nil
                         })
                 // Poignée de rotation : du côté opposé à la mini-barre ; tourne tout ce qui est sélectionné autour du centre.
@@ -346,6 +346,26 @@ struct SelectionLayer: View {
                     Image(systemName: "sparkles").frame(width: 38, height: 34)
                 }
                 .accessibilityLabel("Assistant IA")
+                Divider().frame(height: 22)
+            }
+            // RG-173 : taille du texte des zones sélectionnées (notes de l'IA comprises).
+            if let s = model.selection, !s.boxes.isEmpty {
+                Button { model.stepSelectedTextSize(up: false) } label: {
+                    Image(systemName: "textformat.size.smaller").frame(width: 34, height: 34)
+                }
+                .accessibilityLabel("Texte plus petit")
+                .accessibilityIdentifier("selection.textSmaller")
+                if let size = model.selectedBoxesShownFontSize {
+                    Text(TextBoxStyleBar.sizeLabel(size))
+                        .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                        .frame(minWidth: 22)
+                        .accessibilityIdentifier("selection.textSize")
+                }
+                Button { model.stepSelectedTextSize(up: true) } label: {
+                    Image(systemName: "textformat.size.larger").frame(width: 34, height: 34)
+                }
+                .accessibilityLabel("Texte plus grand")
+                .accessibilityIdentifier("selection.textLarger")
                 Divider().frame(height: 22)
             }
             if let box = model.selection?.boxes.first, let raw = box.linkURL,

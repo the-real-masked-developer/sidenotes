@@ -12,15 +12,24 @@ extension NotebookCanvas.Coordinator {
         guard w > 0 else { return }
 
         let widest = max(model.widths.max() ?? PageMetrics.width, PageMetrics.width)
+        var resizeAnchor: (offset: CGPoint, zoom: CGFloat, anchor: CGPoint)?
         if abs(w - fittedWidth) > 1 || widest != fittedPage {
-            fittedWidth = w
-            fittedPage = widest
             let margin: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 48 : 16
             let fit = (w - margin) / widest
+            // RG-171 : volet ouvert ou fermé, rotation : même zoom relatif, même point lu.
+            let resized = fittedWidth > margin && fittedPage > 0
+            let oldFit = resized ? (fittedWidth - margin) / fittedPage : fit
+            let oldZoom = zoom * scroll.zoomScale
+            if resized {
+                resizeAnchor = (scroll.contentOffset, oldZoom, CGPoint(x: fittedWidth / 2, y: topInset))
+            }
+            fittedWidth = w
+            fittedPage = widest
             minZoom = fit * 0.22                     // pincer pour voir plusieurs pages d'un coup
             maxZoom = fit * 5
             if scroll.zoomScale != 1 { scroll.zoomScale = 1 }
-            zoom = fit
+            zoom = resized ? PageLayoutIndex.resizedZoom(current: oldZoom, oldFit: oldFit, newFit: fit,
+                                                         minZoom: minZoom, maxZoom: maxZoom) : fit
             scroll.minimumZoomScale = minZoom / zoom
             scroll.maximumZoomScale = maxZoom / zoom
         }
@@ -35,6 +44,16 @@ extension NotebookCanvas.Coordinator {
             scroll.alwaysBounceVertical = !model.layoutHorizontal
         }
         centerContent()
+        if let resizeAnchor, !pinching {
+            let target = PageLayoutIndex.anchoredOffset(offset: resizeAnchor.offset, oldZoom: resizeAnchor.zoom, newZoom: zoom,
+                                                        oldAnchor: resizeAnchor.anchor, newAnchor: CGPoint(x: w / 2, y: topInset))
+            let inset = scroll.contentInset
+            var next = PageLayoutIndex.clampedOffset(target, content: scroll.contentSize, viewport: scroll.bounds.size,
+                                                     insetTop: inset.top, insetLeft: inset.left,
+                                                     insetBottom: inset.bottom, insetRight: inset.right)
+            if !model.layoutHorizontal && scroll.contentSize.width <= w { next.x = -inset.left }
+            if hypot(next.x - scroll.contentOffset.x, next.y - scroll.contentOffset.y) > 0.5 { scroll.contentOffset = next }
+        }
         updateVisiblePages(placeCells: !pinching)
     }
 
@@ -89,7 +108,9 @@ extension NotebookCanvas.Coordinator {
             let local = frame.intersection(viewport).offsetBy(dx: -frame.minX, dy: -frame.minY)
             cell.markerSource.setMarkerVisible(frame.intersects(viewport), viewport: local)
         }
-        for (id, cell) in cells where !visible.contains(id) {
+        // RG-163 : la page d'un objet tenu reste montée pendant le défilement.
+        let held: UUID? = directMediaPress?.page ?? (model.objectDragging ? model.selection?.pageID : nil)
+        for (id, cell) in cells where !visible.contains(id) && id != held {
             cell.markerSource.setMarkerVisible(false)
             if erasing?.page == id { cancelErase() }
             cell.removeFromSuperview()

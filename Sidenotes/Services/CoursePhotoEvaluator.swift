@@ -188,6 +188,17 @@ struct CourseDraftStore: Equatable, Sendable {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("CourseCaptureDrafts", isDirectory: true)
     }
+    /// RG-169 : destinations distantes (appareil, carnet) qui ont encore des
+    /// clichés de secours sur cet appareil.
+    static func remoteTargets() -> [(device: UUID, notebook: UUID)] {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: root.path) else { return [] }
+        return names.sorted().compactMap { name in
+            guard name.count == 73, name.dropFirst(36).first == "-",
+                  let device = UUID(uuidString: String(name.prefix(36))),
+                  let notebook = UUID(uuidString: String(name.suffix(36))) else { return nil }
+            return (device, notebook)
+        }
+    }
     private func url(_ id: UUID) -> URL { folder.appendingPathComponent(id.uuidString + ".draft") }
     func save(_ draft: CourseCaptureDraft) throws {
         guard !draft.data.isEmpty, draft.data.count <= DirectCapturePhoto.maximumBytes,
@@ -226,5 +237,35 @@ struct CourseDraftStore: Equatable, Sendable {
     func remove(_ id: UUID) throws {
         let file = url(id)
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+    }
+
+    /// RG-169 : carnet supprimé définitivement avec des clichés de secours jamais
+    /// livrés : ils sont copiés tels quels dans `destination` (Fichiers), puis
+    /// retirés du journal ; rien n'est perdu en silence.
+    @discardableResult
+    func export(to destination: URL) throws -> Int {
+        let ids = try pendingIDs()
+        guard !ids.isEmpty else {
+            try? FileManager.default.removeItem(at: folder)
+            return 0
+        }
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        var exported = 0
+        for id in ids {
+            let draft = try read(id)
+            let micros = Int64(max(0, draft.created.timeIntervalSince1970) * 1_000_000)
+            let name = DirectCaptureQueuePolicy.exportName(queueFile: String(format: "%020lld", micros),
+                                                           id: draft.id, data: draft.data)
+            let file = destination.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: file.path) {
+                guard let existing = try? Data(contentsOf: file), existing == draft.data else { throw DirectCaptureError.storage }
+            } else {
+                try draft.data.write(to: file, options: .atomic)
+            }
+            try remove(id)
+            exported += 1
+        }
+        try? FileManager.default.removeItem(at: folder)
+        return exported
     }
 }

@@ -569,8 +569,8 @@ struct LectureCameraView: View {
                 .foregroundStyle(.white)
                 if let direct {
                     DirectCaptureCameraStatus(service: direct, canSwitch: !camera.isCapturing && !finishing && !camera.hasPendingCoursePhoto) { id in
-                        guard !camera.isCapturing, !finishing, !camera.hasPendingCoursePhoto, !direct.hasUnsavedCapture,
-                              direct.pendingCount == 0 || direct.destination?.device == id else { return }
+                        // RG-158 : les photos en attente restent dans la file de leur carnet.
+                        guard !camera.isCapturing, !finishing, !camera.hasPendingCoursePhoto, !direct.hasUnsavedCapture else { return }
                         if direct.destination?.device != id {
                             camera.autoCapture = false
                             camera.detectionPaused = true
@@ -1071,7 +1071,7 @@ struct LectureAIChatPanel: View {
                     ShareLink(item: model.panelText(page)) { Label("Exporter le texte…", systemImage: "square.and.arrow.up") }
                     if let photo = model.pagePhotos[page]?.first(where: { !$0.notes.isEmpty }) {
                         Button("Poser les notes dans la page", systemImage: "note.text") {
-                            if !model.hasNotesBox(photo.id) { model.toggleNotesBox(photo.id) }
+                            model.placeAndSelectNotesBox(photo.id)
                         }
                     }
                     if !model.chat(page).isEmpty {
@@ -1134,5 +1134,5 @@ struct LectureAIChatPanel: View {
         model.askAI(q, page: page)
     }
 
-    static func plain(_ s: String) -> String { s.replacingOccurrences(of: "**", with: "") }
+    static func plain(_ s: String) -> String { AIMarkdown.plain(s) }
 }

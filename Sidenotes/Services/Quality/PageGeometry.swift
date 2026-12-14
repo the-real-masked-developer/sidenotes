@@ -22,6 +22,36 @@ enum PageContainment {
     }
 }
 
+/// Taille du texte d'une zone de texte (RG-173) : boutons A− / A+ et coins de la sélection.
+/// Coins = tout grandit, texte compris (comme l'aperçu pendant le geste) ; côtés = le texte se réorganise.
+enum TextBoxSizing {
+    static let range: ClosedRange<CGFloat> = 6...72
+
+    /// Taille bornée, arrondie au demi-point.
+    static func clamped(_ size: CGFloat) -> CGFloat {
+        guard size.isFinite else { return 12 }
+        return (min(max(size, range.lowerBound), range.upperBound) * 2).rounded() / 2
+    }
+
+    /// Pas suivant : 1 pt sous 12 pt, 2 pt au-dessus (A− / A+).
+    static func stepped(_ size: CGFloat, up: Bool) -> CGFloat {
+        let base = clamped(size)
+        if up { return clamped(base < 12 ? min(12, base.rounded(.down) + 1) : base.rounded(.down) + 2) }
+        return clamped(base > 12 ? max(12, base.rounded(.up) - 2) : base.rounded(.up) - 1)
+    }
+
+    /// Redimensionnement par un coin : largeur et hauteur changent dans le même rapport.
+    static func isProportional(sx: CGFloat, sy: CGFloat) -> Bool {
+        guard sx.isFinite, sy.isFinite, sx > 0, sy > 0 else { return false }
+        return abs(sx - sy) <= 0.01 * max(sx, sy) && (abs(sx - 1) > 0.001 || abs(sy - 1) > 0.001)
+    }
+
+    static func scaled(_ size: CGFloat, by scale: CGFloat) -> CGFloat {
+        guard scale.isFinite, scale > 0 else { return clamped(size) }
+        return clamped(size * scale)
+    }
+}
+
 /// Insérer dans la suite des cadres : les éléments intermédiaires se décalent
 /// et les cadres vides restent des emplacements. Aucun objet ne disparaît.
 enum LectureSlotInsertion {
@@ -177,10 +207,58 @@ enum LectureGrid {
         frames.slots.firstIndex { $0.insetBy(dx: -6, dy: -6).contains(point) }
     }
 
+    /// RG-162 : objet libre (photo, image) lâché au centre d'un cadre libre.
+    /// « Au centre » : la moitié centrale du cadre, pour ne pas avaler un
+    /// objet simplement posé à côté ou à cheval sur un bord.
+    static func centralFreeSlot(at point: CGPoint, in frames: Frames, filled: Set<Int>) -> Int? {
+        guard point.x.isFinite, point.y.isFinite else { return nil }
+        return frames.slots.indices.first { i in
+            let r = frames.slots[i]
+            return !filled.contains(i) && r.width > 0 && r.height > 0 &&
+                r.insetBy(dx: r.width / 4, dy: r.height / 4).contains(point)
+        }
+    }
+
     /// Prochain cadre libre après le dernier rempli (on ne revient pas boucher un trou plus haut).
     static func nextSlot(filled: Set<Int>, count: Int) -> Int? {
         let start = (filled.max() ?? -1) + 1
         return start < count ? start : nil
+    }
+
+    /// Une page du carnet vue par le placement des diapos (nil : page sans cadres).
+    struct PageSlots: Equatable {
+        let count: Int?
+        let filled: Set<Int>
+        /// Cadres au modèle actuel du carnet (une page d'un ancien réglage n'est pas complétée).
+        let current: Bool
+        init(count: Int?, filled: Set<Int> = [], current: Bool = true) {
+            self.count = count; self.filled = filled; self.current = current
+        }
+    }
+
+    enum Placement: Equatable {
+        case slot(page: Int, slot: Int)
+        /// Nouvelle page à cadres insérée après cet index (nil : en fin de carnet).
+        case newPage(after: Int?)
+    }
+
+    /// RG-157 : cadre de la prochaine diapo, « à la suite » de la dernière diapo du carnet.
+    /// Les pages à cadres ajoutées plus loin (pages vides, notes) ne passent jamais avant
+    /// le cadre libre qui suit la dernière diapo. `preferred` : page visée explicitement.
+    static func placement(pages: [PageSlots], preferred: Int? = nil) -> Placement {
+        func free(_ i: Int, anyModel: Bool = false) -> Int? {
+            guard pages.indices.contains(i), let count = pages[i].count, anyModel || pages[i].current else { return nil }
+            return nextSlot(filled: pages[i].filled, count: count)
+        }
+        if let preferred, let slot = free(preferred, anyModel: true) { return .slot(page: preferred, slot: slot) }
+        let lecture = pages.indices.filter { pages[$0].count != nil }
+        guard let lastLecture = lecture.last else { return .newPage(after: nil) }
+        // Dernière page qui contient déjà une diapo ; sans diapo, depuis la première page à cadres.
+        let anchor = lecture.last { !pages[$0].filled.isEmpty } ?? lecture[0]
+        for i in lecture where i >= anchor {
+            if let slot = free(i) { return .slot(page: i, slot: slot) }
+        }
+        return .newPage(after: lastLecture)
     }
 }
 

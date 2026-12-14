@@ -613,7 +613,6 @@ struct PageMarkerOverlay: View {
     var erasure: CGPath? = nil
     var activePaints: [PageMarkerSource.Paint] = []
     var committedTiles: [MarkerFactorImage]? = nil
-    var applyFinalBlend = true
 
     var body: some View {
         if !paints.isEmpty || !activePaints.isEmpty {
@@ -639,8 +638,32 @@ struct PageMarkerOverlay: View {
                     }
                 }
             }
-            .blendMode(applyFinalBlend ? (dark ? .screen : .multiply) : .normal)
+            // RG-160 : le Canvas opaque (blanc/noir) porte TOUJOURS sa
+            // propre fusion. Un parent peut en ajouter une (drawable Metal),
+            // jamais la remplacer : sans elle, un rectangle blanc recouvre
+            // la page autour des surlignages pendant la gomme.
+            .blendMode(dark ? .screen : .multiply)
             .allowsHitTesting(false)
         }
+    }
+}
+
+/// Repli d'un drawable de facteur : le Canvas de référence recadré sur la
+/// zone du drawable (repère de page → repère local). Partagé par le moteur
+/// Metal et les tests ; la fusion reste celle de `PageMarkerOverlay`.
+struct PageMarkerFactorCrop: View {
+    let paints: [PageMarkerSource.Paint]
+    let dark: Bool
+    var erasure: CGPath? = nil
+    var committedTiles: [MarkerFactorImage]? = nil
+    let page: CGSize
+    let bounds: CGRect
+
+    var body: some View {
+        PageMarkerOverlay(paints: paints, dark: dark, erasure: erasure, committedTiles: committedTiles)
+            .frame(width: page.width, height: page.height, alignment: .topLeading)
+            .offset(x: -bounds.minX, y: -bounds.minY)
+            .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
+            .clipped()
     }
 }

@@ -24,22 +24,27 @@ extension NotebookEditorModel {
     }
 
     /// Image simple sélectionnée → diapo : son texte est lu (et les notes en marge écrites), à la même place.
-    func convertSelectedImageToSlide() {
-        guard let sel = selection, sel.images.count == 1, sel.photos.isEmpty, sel.strokes.isEmpty, sel.boxes.isEmpty else { return }
+    /// `slot` (RG-162) : l'image lâchée au centre d'un cadre libre devient la diapo de ce cadre.
+    @discardableResult
+    func convertSelectedImageToSlide(slot: Int? = nil) -> Bool {
+        guard let sel = selection, sel.images.count == 1, sel.photos.isEmpty, sel.strokes.isEmpty, sel.boxes.isEmpty,
+              sel.tables.isEmpty else { return false }
         let img = sel.images[0]
         let url = store.pageImageURL(docID, img.id)
-        guard let ui = UIImage(contentsOfFile: url.path), let data = ui.jpegData(compressionQuality: 0.9) else { return }
+        guard let ui = UIImage(contentsOfFile: url.path), let data = ui.jpegData(compressionQuality: 0.9) else { return false }
         let id = UUID()
         do { try writeNewPhoto(data, cropped: data, id: id) }
         catch {
             toast = "Conversion impossible : l’image originale est conservée. Réessaie."
-            return
+            return false
         }
         var photo = SlidePhoto(id: id, origin: CGPoint(x: img.frame.minX, y: img.frame.minY), width: img.width,
                                aspect: img.aspect, quad: .full, detectedQuad: .full, enhance: false)
         photo.text = ""
         photo.showText = showSlideText
+        if let slot { fitPhoto(&photo, slot: slot, page: sel.pageID) }
         selection = nil
+        setObjectDrag(false)
         // L'image source reste nécessaire à Annuler et aux anciennes versions synchronisées.
         setPhotos((photosOnPage(sel.pageID) ?? []) + [photo], on: sel.pageID)
         pendingOCR.insert(id)
@@ -47,6 +52,7 @@ extension NotebookEditorModel {
         commit()
         relayout()
         Task { await recognizeText(of: id, image: ui) }
+        return true
     }
 
     /// « here » (défaut) : sur la page affichée ; « flow » : sous le contenu, sinon nouvelle page ; « perPage » : une par page.

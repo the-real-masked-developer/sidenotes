@@ -119,6 +119,51 @@ extension NotebookEditorModel {
         deleteBox(id, on: page)
     }
 
+    // MARK: Taille du texte (RG-173)
+
+    /// Taille affichée de la zone en cours d'écriture (outil Texte).
+    var editedBoxShownFontSize: CGFloat? {
+        guard let id = selectedBoxID, let page = boxPages(id).first, let box = box(id, on: page) else { return nil }
+        return EditorSelectionController.shownFontSize(box, pageHeight: slide(page)?.pageMinHeight ?? PageMetrics.minHeight)
+    }
+
+    /// A− / A+ de la barre de l'outil Texte : part de la taille affichée, la zone remonte si besoin.
+    func stepEditedBoxFont(up: Bool) {
+        guard let id = selectedBoxID, let page = boxPages(id).first, let box = box(id, on: page),
+              let s = slide(page) else { return }
+        let size = TextBoxSizing.stepped(EditorSelectionController.shownFontSize(box, pageHeight: s.pageMinHeight), up: up)
+        let next = EditorSelectionController.resized(box, fontSize: size, pageWidth: s.pageWidth,
+                                                     pageHeight: s.pageMinHeight, displayHeight: displaySize(of: page).height)
+        guard next != box else { return }
+        updateBox(id, on: page) { $0 = next }
+        invalidateThumbnails()
+        commit()
+    }
+
+    /// Taille affichée commune des zones sélectionnées (nil : aucune zone, ou tailles différentes).
+    var selectedBoxesShownFontSize: CGFloat? {
+        guard let sel = selection, !sel.boxes.isEmpty else { return nil }
+        let h = slide(sel.pageID)?.pageMinHeight ?? PageMetrics.minHeight
+        let sizes = Set(sel.boxes.map { EditorSelectionController.shownFontSize($0, pageHeight: h) })
+        return sizes.count == 1 ? sizes.first : nil
+    }
+
+    /// A− / A+ de la mini-barre (mode objet) : chaque zone sélectionnée change de taille de texte.
+    func stepSelectedTextSize(up: Bool) {
+        guard var sel = selection, !sel.boxes.isEmpty, let s = slide(sel.pageID) else { return }
+        let display = displaySize(of: sel.pageID).height
+        sel.boxes = sel.boxes.map { b in
+            let size = TextBoxSizing.stepped(EditorSelectionController.shownFontSize(b, pageHeight: s.pageMinHeight), up: up)
+            return EditorSelectionController.resized(b, fontSize: size, pageWidth: s.pageWidth,
+                                                     pageHeight: s.pageMinHeight, displayHeight: display)
+        }
+        sel.bounds = selectionBounds(of: sel)
+        selection = sel
+        invalidateThumbnails()
+        renderPreview()
+        scheduleSave()
+    }
+
     // MARK: Diapo touchée au doigt, texte reconnu modifié sur place
 
     /// Doigt sur une diapo : son texte → modification sur place ; son image → sélection et mini-barre d'options.

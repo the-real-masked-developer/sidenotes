@@ -72,7 +72,7 @@ struct LectureAIPanel: View {
                         .disabled(entries.isEmpty || !model.canCompileLectureAI)
                     if let selected, !selected.photo.notes.isEmpty {
                         Button("Poser les notes dans la page", systemImage: "note.text") {
-                            if !model.hasNotesBox(selected.id) { model.toggleNotesBox(selected.id) }
+                            model.placeAndSelectNotesBox(selected.id)
                         }
                     }
                     if let page = model.currentPageID {
@@ -141,8 +141,9 @@ struct LectureAIPanel: View {
                         Image(systemName: "arrow.up.right").font(.caption)
                     }
                     if let content {
-                        if category == .transcription { Text(verbatim: content).font(.subheadline) }
-                        else { Text(TextBoxText.rich(content)).font(.subheadline) }
+                        // RG-170 : même mise en forme pour toutes les catégories (la
+                        // retranscription de l'IA contient elle aussi titres et puces).
+                        Text(TextBoxText.rich(content)).font(.subheadline)
                     } else {
                         Text("Contenu non généré").font(.caption).foregroundStyle(Theme.ink.opacity(0.6))
                     }

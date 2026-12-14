@@ -24,12 +24,19 @@ extension LibraryStore {
         guard !hasPendingWrites(for: id), !journalBlocked.contains(id) else {
             reportError("Enregistrement en attente : suppression reportée."); return
         }
+        let title = document(id)?.title ?? "Carnet"
         do {
             try FileManager.default.removeItem(at: folder(id))
             documents.removeAll { $0.id == id }
             failedDocuments.remove(id)
             pendingInk[id] = nil
-        } catch { reportError("Suppression impossible : " + error.localizedDescription) }
+        } catch { reportError("Suppression impossible : " + error.localizedDescription); return }
+        // RG-169 : clichés de secours jamais livrés à ce carnet → Fichiers, hors du main thread.
+        let drafts = CourseDraftStore.local(id)
+        let target = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Photos en attente", isDirectory: true)
+            .appendingPathComponent(DirectCaptureQueuePolicy.folderName(title), isDirectory: true)
+        Task.detached(priority: .utility) { _ = try? drafts.export(to: target) }
     }
 
     func purgeTrash() {

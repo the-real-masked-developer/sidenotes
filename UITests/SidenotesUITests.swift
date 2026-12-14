@@ -165,6 +165,9 @@ final class SidenotesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Tout"].waitForExistence(timeout: 5), "ACC-07 : sélection multiple")
         XCTAssertFalse(app.buttons["Plus d'options"].exists, "ACC-07 : le carnet ne s'ouvre pas")
         shot("accueil-selection")
+        app.buttons["Terminer la sélection"].firstMatch.tap()
+        XCTAssertTrue(waitUntilGone(app.buttons["Tout"].firstMatch, timeout: 5), "RG-167 : Terminer quitte la sélection")
+        checkFolderLongPressAndSettings()
     }
 
     /// ACC-03, ACC-04, RG-02 : le menu ⋯ s'ouvre et reste ouvert ; favori.
@@ -184,6 +187,36 @@ final class SidenotesUITests: XCTestCase {
         shot("accueil-menu")
         fav.tap()
         XCTAssertTrue(app.staticTexts["Favoris"].waitForExistence(timeout: 5), "ACC-04 : rangée Favoris")
+    }
+
+    /// RG-166, RG-167, RG-168 : maintenir un dossier le soulève sans lancer la
+    /// sélection multiple ; barre de sélection ; Réglages dans un dossier.
+    /// Appelé à la fin d'ACC-07 (même groupe CI, aucun nouveau groupe).
+    private func checkFolderLongPressAndSettings() {
+        let name = unique("Dossier")
+        app.buttons["Nouveau dossier"].firstMatch.tap()
+        let field = app.textFields["folder.name"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        field.tap()
+        field.typeText(name)
+        app.buttons["OK"].firstMatch.tap()
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 8), "Dossier créé")
+        tile.press(forDuration: 1.2)
+        XCTAssertFalse(app.buttons["Tout"].waitForExistence(timeout: 2), "RG-166 : pas de sélection multiple")
+        let multi = app.buttons["Sélection multiple"].firstMatch
+        XCTAssertTrue(multi.waitForExistence(timeout: 5))
+        multi.tap()
+        XCTAssertTrue(app.buttons["Tout"].waitForExistence(timeout: 5), "RG-167 : barre de sélection")
+        tile.tap()
+        XCTAssertTrue(app.buttons["Options du dossier"].waitForExistence(timeout: 5), "RG-167 : options d'un dossier seul")
+        shot("bibliotheque-selection-dossier")
+        app.buttons["Terminer la sélection"].firstMatch.tap()
+        XCTAssertTrue(waitUntilGone(app.buttons["Tout"].firstMatch, timeout: 5))
+        Thread.sleep(forTimeInterval: 0.6)                          // fin de la protection du toucher après appui long
+        tile.tap()
+        let settings = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réglages'")).firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 8), "RG-168 : Réglages accessibles dans un dossier")
     }
 
     /// ACC-11, RG-09 : fenêtre Nouveau carnet lisible en mode sombre (capture à vérifier).
@@ -591,7 +624,10 @@ final class SidenotesUITests: XCTestCase {
         let panelButton = app.buttons["Volet IA"].firstMatch
         XCTAssertTrue(panelButton.waitForExistence(timeout: 8), "Bouton ✨ Volet IA dans la barre")
         let panelTitle = app.staticTexts["lecture.ai.title"].firstMatch
-        XCTAssertTrue(panelTitle.waitForExistence(timeout: 10), "RG-137 : volet permanent sans toucher le bouton")
+        // RG-155 (remplace RG-137) : le cours démarre volet IA fermé ; le bouton l'ouvre.
+        XCTAssertFalse(panelTitle.waitForExistence(timeout: 3), "RG-155 : volet IA fermé au démarrage du cours")
+        panelButton.tap()
+        XCTAssertTrue(panelTitle.waitForExistence(timeout: 10), "RG-155 : le bouton ouvre le volet")
         let lectureButton = app.buttons["editor.toolbar.lecture"].firstMatch
         XCTAssertLessThanOrEqual(panelButton.frame.maxX, lectureButton.frame.minX)
         for category in ["transcription", "explanation", "complement", "correction"] {
@@ -1105,6 +1141,19 @@ final class SidenotesUITests: XCTestCase {
         }
         checkAlignment()
         shot("volet-pages")
+        // RG-164 : la page affichée et une page cochée ont deux repères distincts.
+        let shown = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier BEGINSWITH 'pages.thumbnail.' AND value == 'Page affichée'")).firstMatch
+        XCTAssertTrue(shown.waitForExistence(timeout: 5), "RG-164 : page affichée repérée")
+        let shownThumb = app.descendants(matching: .any)[shown.identifier].firstMatch
+        let select = app.buttons["Sélectionner des pages"].firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        shownThumb.tap()
+        XCTAssertTrue(waitUntil(5) { (shownThumb.value as? String) == "Sélectionnée" },
+                      "RG-164 : page affichée ET cochée → la sélection l'emporte")
+        app.buttons["Terminer la sélection"].firstMatch.tap()
+        XCTAssertTrue(waitUntil(5) { (shownThumb.value as? String) == "Page affichée" })
         let pen = app.buttons["Stylo"].firstMatch
         if !pen.isSelected { pen.tap() }
         pen.tap()
@@ -1112,6 +1161,13 @@ final class SidenotesUITests: XCTestCase {
         checkAlignment()
         shot("volet-pages-barre-basculee")
         pen.tap()
+        // RG-156 : un toucher simple sur le carnet, hors du volet, le ferme.
+        let canvas = app.scrollViews["editor.canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout: 5))
+        canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.86, dy: 0.62)).tap()
+        XCTAssertTrue(waitUntilGone(close, timeout: 8), "RG-156 : toucher hors du volet des pages le ferme")
+        pages.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "Le volet se rouvre normalement")
         close.tap()
         goHome()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Réglages'")).firstMatch.tap()

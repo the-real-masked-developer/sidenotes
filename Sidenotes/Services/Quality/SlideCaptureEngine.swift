@@ -388,3 +388,13 @@ enum CourseSensorPolicy {
         }
     }
 }
+
+/// RG-159 : indice de pixel sûr. Un point non fini ou hors image (quadrilatère presque
+/// dégénéré) donne le bord le plus proche au lieu d'un plantage de conversion Int.
+enum PixelIndex {
+    static func clamped(_ value: Double, count: Int) -> Int {
+        guard count > 0 else { return 0 }
+        guard value.isFinite else { return 0 }
+        return Int(min(Double(count - 1), max(0, value.rounded(.down))))
+    }
+}

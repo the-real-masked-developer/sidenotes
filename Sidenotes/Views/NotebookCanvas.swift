@@ -8,8 +8,11 @@ struct NotebookCanvas: UIViewRepresentable {
     var headerBottom: CGFloat = 0
     var blocksInk: Bool = false
     var toolOptionsOpen = false
+    /// RG-156 : volet des pages ouvert ; un toucher simple au doigt sur le carnet le ferme.
+    var pagesPanelOpen = false
     var hoverEnabled = true
     var onDismissToolOptions: (() -> Void)?
+    var onDismissPagesPanel: (() -> Void)?
     var onAddLink: ((UUID, CGPoint) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
@@ -40,6 +43,8 @@ struct NotebookCanvas: UIViewRepresentable {
         c.toolOptionsOpen = toolOptionsOpen
         c.hoverEnabled = hoverEnabled
         c.onDismissToolOptions = onDismissToolOptions
+        c.pagesPanelOpen = pagesPanelOpen
+        c.onDismissPagesPanel = onDismissPagesPanel
         c.onAddLink = onAddLink
         c.container = container
         c.defaultPanTypes = scroll.panGestureRecognizer.allowedTouchTypes
@@ -105,6 +110,16 @@ struct NotebookCanvas: UIViewRepresentable {
         press.delegate = c
         scroll.addGestureRecognizer(press)
         c.pagePress = press
+        // RG-163 : objet tenu d'un doigt, un autre doigt fait défiler le carnet.
+        let objectPan = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.objectScrollPan(_:)))
+        objectPan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        objectPan.maximumNumberOfTouches = 1
+        objectPan.cancelsTouchesInView = false
+        objectPan.delaysTouchesBegan = false
+        objectPan.delaysTouchesEnded = false
+        objectPan.delegate = c
+        scroll.addGestureRecognizer(objectPan)
+        c.objectScrollPan = objectPan
         tap.require(toFail: press)
         // Deux tapes à deux doigts : annuler ; à trois doigts : rétablir (désactivable dans le menu ⋯).
         for (fingers, action) in [(2, #selector(Coordinator.undoTap(_:))), (3, #selector(Coordinator.redoTap(_:)))] {
@@ -128,7 +143,11 @@ struct NotebookCanvas: UIViewRepresentable {
         scroll.addGestureRecognizer(pencilSeen)
         scroll.onLayout = { [weak c] in c?.layout() }
         // Doigt sur un objet sélectionné : l'objet bouge, le carnet ne défile pas (deux doigts : zoom toujours possible).
-        model.onObjectDrag = { [weak scroll] on in scroll?.panGestureRecognizer.isEnabled = !on }
+        // RG-163 : pendant ce maintien, un second doigt fait défiler (pas de zoom).
+        model.onObjectDrag = { [weak scroll] on in
+            scroll?.panGestureRecognizer.isEnabled = !on
+            scroll?.pinchGestureRecognizer?.isEnabled = !on
+        }
         model.inkGestureActive = { [weak c] in
             guard let c else { return false }
             @MainActor func active(_ recognizer: UIGestureRecognizer) -> Bool {
@@ -149,6 +168,8 @@ struct NotebookCanvas: UIViewRepresentable {
         c.toolOptionsOpen = toolOptionsOpen
         c.hoverEnabled = hoverEnabled
         c.onDismissToolOptions = onDismissToolOptions
+        c.pagesPanelOpen = pagesPanelOpen
+        c.onDismissPagesPanel = onDismissPagesPanel
         c.onAddLink = onAddLink
         if model.tool != .lasso {
             c.lassoSelectionTask?.cancel()

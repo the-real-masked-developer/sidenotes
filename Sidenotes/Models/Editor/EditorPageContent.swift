@@ -61,8 +61,11 @@ extension NotebookEditorModel {
 
     /// Page de taille fixe : les objets indiqués (tous si `only` est nil) sont gardés dans la page.
     /// Un objet qui dépasse revient dans la page ; plus grand que la page, il est réduit. Rien n'est supprimé.
+    /// `keepFontSize` : une zone de texte neuve (collée, notes posées, texte allongé) remonte pour garder sa police ;
+    /// `false` (RG-173) : une zone placée par l'utilisateur reste où il l'a lâchée, une zone ajustée réduit
+    /// plutôt sa police (jusqu'à 6 pt) et ne remonte que si cela ne suffit pas.
     @discardableResult
-    func fitIntoPage(_ page: UUID, only: Set<UUID>? = nil) -> Bool {
+    func fitIntoPage(_ page: UUID, only: Set<UUID>? = nil, keepFontSize: Bool = true) -> Bool {
         guard let s = slide(page) else { return false }
         // Hauteur de la page (une page déjà plus longue, d'une ancienne version, garde sa longueur).
         let W = s.pageWidth, H = max(s.pageMinHeight, displaySize(of: page).height), m = PageMetrics.margin / 2
@@ -111,8 +114,10 @@ extension NotebookEditorModel {
                 guard b.lectureNoteLayout == nil else { continue } // ancrée à son emplacement de cours
                 b.width = min(b.width, W - 2 * m - 12)
                 if let bh = b.boxHeight { b.boxHeight = min(bh, H - 2 * m) }
-                // Mesurer à taille souhaitée avant l'ajustement près du bord inférieur.
-                let f = Self.unfittedBoxFrame(b).rotatedBounds(b.rotation)
+                // Mesurer à taille souhaitée avant l'ajustement près du bord inférieur (zone neuve),
+                // ou tel qu'affiché (zone placée à la main : ce qu'on voit sélectionné reste en place).
+                let f = (keepFontSize ? Self.unfittedBoxFrame(b) : Self.frame(of: b, pageHeight: s.pageMinHeight))
+                    .rotatedBounds(b.rotation)
                 let d = PageContainment.translation(for: f, in: CGSize(width: W, height: H), inset: m)
                 b.center = CGPoint(x: b.center.x + d.x, y: b.center.y + d.y)
                 if b != list[i] { list[i] = b; changed = true }

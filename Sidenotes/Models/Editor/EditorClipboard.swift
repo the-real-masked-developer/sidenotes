@@ -269,8 +269,9 @@ extension NotebookEditorModel {
             if !sel.tables.isEmpty { setTables(tables(sel.pageID) + sel.tables, on: sel.pageID) }
             if let order = sel.originalObjectOrder { restoreObjectOrder(order, on: sel.pageID) }
             // Page de taille fixe : ce qui a été agrandi (texte d'une photo compris) reste dans la page.
+            // RG-173 : une zone de texte reste où on l'a vue sélectionnée (pas de saut au toucher suivant).
             let ids = sel.boxes.map { $0.id } + sel.photos.map { $0.id } + sel.images.map { $0.id } + sel.tables.map { $0.id }
-            if !ids.isEmpty { fitIntoPage(sel.pageID, only: Set(ids)) }
+            if !ids.isEmpty { fitIntoPage(sel.pageID, only: Set(ids), keepFontSize: false) }
         }
         drawingRevision += 1
         invalidateThumbnails()

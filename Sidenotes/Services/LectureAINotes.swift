@@ -79,7 +79,8 @@ enum LectureAICompilation {
     static func sections(entries: [LectureAIEntry], categories: Set<LectureAINoteCategory>) -> [String] {
         entries.map { entry in
             let blocks = LectureAINoteCategory.allCases.filter { categories.contains($0) }.map { category in
-                category.title + "\n" + (category.text(for: entry.photo) ?? "[Contenu non généré]")
+                // RG-170 : pages compilées sans symboles markdown (texte brut, aucun mot retiré).
+                category.title + "\n" + (category.text(for: entry.photo).map(AIMarkdown.plain) ?? "[Contenu non généré]")
             }
             return ([entry.title] + blocks).joined(separator: "\n\n") + "\n\n"
         }

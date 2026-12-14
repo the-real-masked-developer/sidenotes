@@ -33,9 +33,23 @@ final class DirectCaptureService {
     private(set) var deliveredCount = 0
     private(set) var captureError: String?
     private(set) var hasUnsavedCapture = false
+    /// RG-158 : photos en attente pour un autre carnet que la destination actuelle.
+    struct PendingQueue: Identifiable, Equatable {
+        let target: DirectCaptureTarget
+        let count: Int
+        /// RG-169 : dernier état connu du carnet sur l'iPad (corbeille, introuvable).
+        var state: DirectCaptureNotebookState = .present
+        var id: String { target.device.uuidString + "/" + target.notebook.uuidString }
+    }
+    private(set) var otherQueues: [PendingQueue] = []
+    /// RG-169 : état du carnet de destination actuel s'il a disparu de l'iPad.
+    private(set) var destinationState: DirectCaptureNotebookState = .present
+    private(set) var exporting = false
+    private(set) var exportNotice: String?
     @ObservationIgnored private var unsaved: (target: DirectCaptureTarget, id: UUID, data: Data, autoCrop: Bool, chosen: Quad?, warning: String?, revision: CourseCaptureRevision?)?
     @ObservationIgnored private var pairAnswer: Bool?
     @ObservationIgnored private var destinationAnswer: Bool?
+    @ObservationIgnored private var moveQueuedOnAccept = false
     @ObservationIgnored private var browser: NWBrowser?
     @ObservationIgnored private var listener: NWListener?
     @ObservationIgnored private var channel: DirectCaptureChannel?
@@ -93,8 +107,23 @@ final class DirectCaptureService {
     private var outbox: DirectCaptureOutbox { .init(root: root.appendingPathComponent("Outbox", isDirectory: true)) }
     private var receipts: DirectCaptureReceipts { .init(root: root.appendingPathComponent("Receipts", isDirectory: true)) }
     private static let targetKey = "capture.direct.target"
+    private static let titlesKey = "capture.direct.knownTitles"
+    private static let statesKey = "capture.direct.notebookStates"
+    private var notebookStates: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: Self.statesKey) as? [String: String] ?? [:] }
+        set {
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: Self.statesKey) }
+            else { UserDefaults.standard.set(newValue, forKey: Self.statesKey) }
+        }
+    }
     private func remember(_ value: DirectCaptureTarget) {
         if let data = try? JSONEncoder().encode(value) { UserDefaults.standard.set(data, forKey: Self.targetKey) }
+        var titles = UserDefaults.standard.dictionary(forKey: Self.titlesKey) as? [String: String] ?? [:]
+        titles[value.notebook.uuidString] = value.title
+        UserDefaults.standard.set(titles, forKey: Self.titlesKey)
+    }
+    private func knownTitle(_ notebook: UUID) -> String {
+        (UserDefaults.standard.dictionary(forKey: Self.titlesKey) as? [String: String])?[notebook.uuidString] ?? "Carnet précédent"
     }
     private var remembered: DirectCaptureTarget? {
         UserDefaults.standard.data(forKey: Self.targetKey).flatMap { try? JSONDecoder().decode(DirectCaptureTarget.self, from: $0) }
@@ -113,6 +142,9 @@ final class DirectCaptureService {
         }
         stop()
         guard let id = ownID, model.lectureTemplate != nil else { status = "Carnet ou identité indisponible"; return }
+        guard Self.notebookState(model.docID, in: model.store) == .present else {
+            status = "Carnet dans la corbeille · réception impossible"; return
+        }
         receiver = model; receiverDoc = model.docID; deliveredCount = 0
         if foreground { startListener(id: id) }
         else { status = "Réception suspendue" }
@@ -176,6 +208,7 @@ final class DirectCaptureService {
         selectedPeer = destination?.device
         loadPairedDevices()
         refreshCount()
+        adoptStrandedDrafts()
         if foreground { startBrowser() }
         else { status = "Connexion suspendue" }
     }
@@ -221,12 +254,14 @@ final class DirectCaptureService {
 
     func selectDevice(_ id: UUID) {
         guard browsingRequested, peers.contains(where: { $0.id == id }) || pairedDevices.contains(id) else { return }
-        guard !hasUnsavedCapture, pendingCount == 0 || destination?.device == id else {
-            captureError = "Les photos en attente doivent d'abord rejoindre leur carnet."; return
+        // RG-158 : les photos en attente restent dans la file de leur carnet et
+        // partiront quand il sera rouvert ; seule une photo non écrite bloque.
+        guard !hasUnsavedCapture else {
+            captureError = "La dernière photo n'est pas encore enregistrée sur l'iPhone : réessaie d'abord."; return
         }
         stopConnection()
         selectedPeer = id
-        if destination?.device != id { destination = nil }
+        if destination?.device != id { destination = nil; refreshCount() }
         if let peer = peers.first(where: { $0.id == id }) { connect(peer) }
         else {
             status = "Appareil hors ligne · reprise automatique"
@@ -234,16 +269,18 @@ final class DirectCaptureService {
         }
     }
     func forget(_ peer: Peer) {
-        guard !hasUnsavedCapture, pendingCount == 0 || destination?.device == peer.id else {
-            captureError = "Les photos en attente doivent rester associées à leur appareil."; return
+        guard !hasUnsavedCapture else {
+            captureError = "La dernière photo n'est pas encore enregistrée sur l'iPhone : réessaie d'abord."; return
         }
         if selectedPeer == peer.id { stopConnection(); selectedPeer = nil }
         _ = Keychain.setData(nil, for: keyName(peer.id))
         removePairedDevice(peer.id)
-        if destination?.device == peer.id && pendingCount == 0 {
+        if destination?.device == peer.id {
+            // RG-158 : les photos en attente restent sur l'iPhone, dans la file de leur carnet.
             destination = nil; UserDefaults.standard.removeObject(forKey: Self.targetKey)
+            refreshCount()
         }
-        status = "Jumelage oublié"
+        status = "Jumelage oublié · reconnecte l'appareil pour jumeler à nouveau"
     }
     func forgetReceiverPairing() {
         // Le récepteur n'autorise qu'une connexion à la fois ; oubli explicite
@@ -356,7 +393,10 @@ final class DirectCaptureService {
     }
 
     func answerPairing(_ answer: Bool) { pairAnswer = answer; pairing = nil }
-    func answerDestination(_ answer: Bool) { destinationAnswer = answer; offeredDestination = nil }
+    func answerDestination(_ answer: Bool, moveQueued: Bool = false) {
+        moveQueuedOnAccept = answer && moveQueued
+        destinationAnswer = answer; offeredDestination = nil
+    }
     func clearError() { captureError = nil }
     private func confirmPair(_ code: String, ch: DirectCaptureChannel, run: UUID) async throws {
         pairAnswer = nil; pairing = Pairing(code: code)
@@ -372,17 +412,25 @@ final class DirectCaptureService {
         if destination?.sameDestination(as: target) == true {
             destination = target; remember(target); refreshCount(); return
         }
-        guard pendingCount == 0, !hasUnsavedCapture else { throw DirectCaptureError.destination }
-        destinationAnswer = nil; offeredDestination = target
+        // RG-158 : des photos en attente pour l'ancien carnet ne bloquent plus le
+        // changement : elles restent dans leur file, ou suivent le nouveau carnet si
+        // l'utilisateur le choisit. Seule une photo pas encore écrite bloque.
+        guard !hasUnsavedCapture else { throw DirectCaptureError.unsaved }
+        destinationAnswer = nil; moveQueuedOnAccept = false; offeredDestination = target
         let until = ProcessInfo.processInfo.systemUptime + 60
         while destinationAnswer == nil && ProcessInfo.processInfo.systemUptime < until {
             try ensure(ch, run: run)
             try await Task.sleep(for: .milliseconds(150))
         }
         offeredDestination = nil
-        guard destinationAnswer == true, pendingCount == 0, !hasUnsavedCapture else {
-            throw DirectCaptureError.destination
+        guard destinationAnswer == true else { throw DirectCaptureError.declined }
+        guard !hasUnsavedCapture else { throw DirectCaptureError.unsaved }
+        if moveQueuedOnAccept, let previous = destination {
+            let queue = outbox
+            do { try await StorageIOWorker.perform { _ = try queue.move(from: previous, to: target) } }
+            catch { captureError = "Photos en attente non déplacées : " + error.localizedDescription }
         }
+        moveQueuedOnAccept = false
         destination = target; remember(target); refreshCount()
     }
 
@@ -411,9 +459,115 @@ final class DirectCaptureService {
     }
     func abandonUnsavedCapture() { unsaved = nil; hasUnsavedCapture = false; captureError = nil }
     private func refreshCount() {
+        refreshOtherQueues()
         guard let destination else { pendingCount = 0; return }
         do { pendingCount = try outbox.pending(destination).count }
         catch { captureError = error.localizedDescription; pendingCount = max(1, pendingCount) }
+    }
+    private func refreshOtherQueues() {
+        guard let all = try? outbox.queues() else { return }
+        var states = notebookStates
+        // RG-169 : un état n'a de sens que pour une file encore présente
+        // (ni pour la destination actuelle tant qu'elle reste valide).
+        var keep = Set(all.map { DirectCaptureQueuePolicy.key(device: $0.device, notebook: $0.notebook) })
+        if let destination { keep.insert(DirectCaptureQueuePolicy.key(device: destination.device, notebook: destination.notebook)) }
+        let pruned = DirectCaptureQueuePolicy.prune(states, keeping: keep)
+        if pruned != states { notebookStates = pruned; states = pruned }
+        let others = all.filter { queue in
+            !(queue.device == destination?.device && queue.notebook == destination?.notebook)
+        }.map { queue in
+            PendingQueue(target: DirectCaptureTarget(device: queue.device, notebook: queue.notebook,
+                                                     title: knownTitle(queue.notebook)), count: queue.count,
+                         state: DirectCaptureQueuePolicy.state(states, device: queue.device, notebook: queue.notebook))
+        }
+        if others != otherQueues { otherQueues = others }
+        let current = destination.map { DirectCaptureQueuePolicy.state(states, device: $0.device, notebook: $0.notebook) } ?? .present
+        if current != destinationState { destinationState = current }
+    }
+
+    /// RG-169 : réponse de l'iPad sur les carnets pour lesquels l'iPhone garde des photos.
+    private func applyNotebookStates(device: UUID, asked: [UUID], trashed: [UUID]?, missing: [UUID]?) {
+        let next = DirectCaptureQueuePolicy.merge(notebookStates, device: device, asked: asked,
+                                                  trashed: trashed, missing: missing)
+        if next != notebookStates { notebookStates = next }
+        refreshOtherQueues()
+    }
+
+    /// Carnets de cet appareil pour lesquels des photos attendent (bornés).
+    private func queuedNotebooks(for device: UUID) -> [UUID] {
+        DirectCaptureQueuePolicy.asked(((try? outbox.queues()) ?? []).filter { $0.device == device }.map(\.notebook))
+    }
+
+    /// RG-169 : un cliché de secours resté pour un autre carnet que la destination
+    /// (caméra fermée avant sa livraison, carnet supprimé…) rejoint la file de son
+    /// carnet : visible ici, envoyable, exportable, jamais perdu. Seulement à
+    /// l'ouverture de l'écran, caméra fermée : aucun cliché en cours n'est touché.
+    private func adoptStrandedDrafts() {
+        let skip = destination, box = outbox
+        Task { [weak self] in
+            let adopted = (try? await StorageIOWorker.perform { DirectCaptureService.adoptDrafts(outbox: box, skipping: skip) }) ?? 0
+            guard adopted > 0, let self else { return }
+            self.refreshCount()
+        }
+    }
+
+    nonisolated private static func adoptDrafts(outbox: DirectCaptureOutbox, skipping skip: DirectCaptureTarget?) -> Int {
+        var adopted = 0
+        for (device, notebook) in CourseDraftStore.remoteTargets() {
+            let target = DirectCaptureTarget(device: device, notebook: notebook, title: "")
+            if skip?.sameDestination(as: target) == true { continue }
+            let journal = CourseDraftStore.remote(target)
+            guard let ids = try? journal.pendingIDs() else { continue }
+            for id in ids {
+                do {
+                    let draft = try journal.read(id)
+                    let photo = try DirectCapturePhoto(id: draft.id, notebook: notebook, autoCrop: draft.autoCrop,
+                                                       data: draft.data, chosen: draft.chosen,
+                                                       captureWarning: draft.warning, revision: draft.revision)
+                    // Écrit d'abord dans la file, puis retiré du journal : au pire en double, jamais perdu.
+                    try outbox.append(photo, to: target)
+                    try journal.remove(id)
+                    adopted += 1
+                } catch { break }
+            }
+        }
+        return adopted
+    }
+
+    /// RG-169 : « Garder dans Fichiers » : les photos sont copiées telles quelles dans
+    /// Fichiers › Sidenotes › Photos en attente › <carnet>, puis retirées de la file.
+    func exportQueue(_ queue: PendingQueue) async {
+        guard !exporting else { return }
+        exporting = true; exportNotice = nil
+        defer { exporting = false }
+        let folderName = DirectCaptureQueuePolicy.folderName(queue.target.title)
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Photos en attente", isDirectory: true)
+            .appendingPathComponent(folderName, isDirectory: true)
+        let box = outbox, target = queue.target
+        do {
+            let count = try await StorageIOWorker.perform { try box.export(target, to: folder) }
+            exportNotice = "\(count) photo(s) enregistrée(s) dans Fichiers › Sidenotes › Photos en attente › \(folderName)."
+        } catch {
+            captureError = "Photos non enregistrées dans Fichiers : " + error.localizedDescription
+        }
+        refreshCount()
+    }
+
+    /// RG-158 : envoyer vers le carnet actuel des photos restées pour un autre carnet.
+    func moveQueue(_ queue: PendingQueue) {
+        guard let destination, !hasUnsavedCapture else { return }
+        do { try outbox.move(from: queue.target, to: destination) }
+        catch { captureError = "Photos non déplacées : " + error.localizedDescription }
+        refreshCount()
+        idleWait?.cancel()
+    }
+
+    /// RG-158 : suppression confirmée par l'utilisateur (aucune suppression automatique).
+    func discardQueue(_ queue: PendingQueue) {
+        do { try outbox.discard(queue.target) }
+        catch { captureError = "Photos non supprimées : " + error.localizedDescription }
+        refreshCount()
     }
 
     private func sendLoop(_ ch: DirectCaptureChannel, peer: Peer, generation run: UUID) async {
@@ -435,8 +589,10 @@ final class DirectCaptureService {
             let stored = trusted(peer.id)
             try await ch.send(DirectCaptureHello(version: 1, device: mine, publicKey: pub, paired: stored != nil, commitment: nil))
             let hello = try await ch.receive(DirectCaptureHello.self)
-            guard hello.version == 1, hello.device == peer.id, hello.paired == (stored != nil),
+            guard hello.version == 1, hello.device == peer.id,
                   hello.publicKey.count == 65, let commitment = hello.commitment, commitment.count == 32 else { throw DirectCaptureError.refused }
+            // RG-158 : un côté a oublié le jumelage → nouveau jumelage avec code, pas de refus.
+            let key = DirectCapturePairingPolicy.usesStoredKey(local: stored != nil, remote: hello.paired) ? stored : nil
             let cn = DirectCaptureCrypto.random()
             try await ch.send(DirectCaptureNonce(data: cn))
             let sn = try await ch.receive(DirectCaptureNonce.self).data
@@ -444,15 +600,20 @@ final class DirectCaptureService {
             let transcript = DirectCaptureCrypto.transcript(client: mine, server: peer.id, clientPublic: pub,
                 serverPublic: hello.publicKey, clientNonce: cn, serverNonce: sn)
             let keys = try DirectCaptureCrypto.keys(privateKey: privateKey, peerPublic: hello.publicKey,
-                clientNonce: cn, serverNonce: sn, transcript: transcript, trusted: stored)
+                clientNonce: cn, serverNonce: sn, transcript: transcript, trusted: key)
             ch.authenticate(keys.session)
-            if stored == nil { try await confirmPair(DirectCaptureCrypto.code(transcript), ch: ch, run: run) }
+            if key == nil { try await confirmPair(DirectCaptureCrypto.code(transcript), ch: ch, run: run) }
             try ensure(ch, run: run)
-            try await ch.send(DirectCaptureMessage(kind: "confirm"))
+            // RG-169 : l'iPad dira lesquels de ces carnets sont dans sa corbeille ou introuvables.
+            let asked = queuedNotebooks(for: peer.id)
+            try await ch.send(DirectCaptureMessage(kind: "confirm", queued: asked.isEmpty ? nil : asked))
             let response = try await ch.receive(DirectCaptureMessage.self)
             guard response.kind == "ready", let target = response.target, target.device == peer.id else { throw DirectCaptureError.refused }
-            if stored == nil && !Keychain.setData(keys.pair, for: keyName(peer.id)) { throw DirectCaptureError.storage }
+            if key == nil && !Keychain.setData(keys.pair, for: keyName(peer.id)) { throw DirectCaptureError.storage }
             rememberPairedDevice(peer.id)
+            if !asked.isEmpty {
+                applyNotebookStates(device: peer.id, asked: asked, trashed: response.trashed, missing: response.missing)
+            }
             try await confirmTarget(target, ch: ch, run: run)
             try ensure(ch, run: run)
             retry = true
@@ -476,6 +637,14 @@ final class DirectCaptureService {
                     let ack = try await ch.receive(DirectCaptureMessage.self)
                     try ensure(ch, run: run)
                     guard ack.kind == "ack", ack.id == photo.id else { throw DirectCaptureError.invalid }
+                    if ack.accepted != true, ack.trashed?.contains(target.notebook) == true || ack.missing?.contains(target.notebook) == true {
+                        // RG-169 : carnet supprimé sur l'iPad pendant la session : les photos
+                        // restent sur l'iPhone, dans la file de ce carnet.
+                        applyNotebookStates(device: peer.id, asked: [target.notebook],
+                                            trashed: ack.trashed.map { $0.filter { $0 == target.notebook } },
+                                            missing: ack.missing.map { $0.filter { $0 == target.notebook } })
+                        throw DirectCaptureError.gone
+                    }
                     if ack.accepted == true {
                         try await StorageIOWorker.perform { try queue.acknowledge(file, id: photo.id, target: target) }
                         try ensure(ch, run: run)
@@ -504,12 +673,32 @@ final class DirectCaptureService {
                 status = error.localizedDescription
                 if let e = error as? DirectCaptureError {
                     switch e {
-                    case .refused, .destination, .invalid: retry = false; captureError = error.localizedDescription
+                    case .refused, .destination, .invalid, .unsaved, .declined: retry = false; captureError = error.localizedDescription
+                    case .gone:
+                        // L'iPad a arrêté la réception ; la reconnexion reprend dès qu'un
+                        // autre carnet y est ouvert en réception.
+                        if let lost = destination {
+                            captureError = "« \(lost.title) » a été supprimé sur l'iPad. Ses photos restent sur l'iPhone : envoie-les dans un autre carnet ou garde-les dans Fichiers."
+                            destination = nil; UserDefaults.standard.removeObject(forKey: Self.targetKey)
+                            refreshCount()
+                        }
                     default: break
                     }
                 }
             }
         }
+    }
+
+    /// RG-169 : état d'un carnet sur cet iPad (supprimé ici ou par la synchronisation).
+    static func notebookState(_ id: UUID, in store: LibraryStore) -> DirectCaptureNotebookState {
+        guard let doc = store.document(id) else { return .missing }
+        return doc.deletedAt != nil || store.folderIsTrashed(doc.folderID) ? .trashed : .present
+    }
+
+    /// Le carnet ouvert a été supprimé : la réception s'arrête, l'iPhone garde ses photos.
+    private func stopReceivingDeletedNotebook() {
+        stop()
+        status = "Carnet supprimé · réception arrêtée (les photos restent sur l'iPhone)"
     }
 
     private func serve(_ ch: DirectCaptureChannel, generation run: UUID, replacement: Bool = false) async {
@@ -529,6 +718,9 @@ final class DirectCaptureService {
                 }
             } else { timeout(ch, seconds: 100) }
             guard let mine = ownID, let model = receiver, let doc = model.document else { throw DirectCaptureError.destination }
+            guard Self.notebookState(doc.id, in: model.store) == .present else {
+                stopReceivingDeletedNotebook(); throw DirectCaptureError.gone
+            }
             let target = DirectCaptureTarget(device: mine, notebook: doc.id, title: doc.title)
             let hello = try await ch.receive(DirectCaptureHello.self)
             guard hello.version == 1, hello.device != mine, hello.publicKey.count == 65 else { throw DirectCaptureError.invalid }
@@ -543,17 +735,20 @@ final class DirectCaptureService {
             let pub = privateKey.publicKey.x963Representation
             let commitment = ShareCrypto.commitment(devicePublic: pub, pcPublic: hello.publicKey, deviceNonce: sn)
             try await ch.send(DirectCaptureHello(version: 1, device: mine, publicKey: pub, paired: stored != nil, commitment: commitment))
-            guard hello.paired == (stored != nil) else { throw DirectCaptureError.refused }
+            // RG-158 : clé durable seulement si l'iPhone l'a aussi ; sinon nouveau jumelage avec code.
+            let key = DirectCapturePairingPolicy.usesStoredKey(local: stored != nil, remote: hello.paired) ? stored : nil
+            if replacement && key == nil { throw DirectCaptureError.refused }
             let cn = try await ch.receive(DirectCaptureNonce.self).data
             guard cn.count == 32 else { throw DirectCaptureError.invalid }
             try await ch.send(DirectCaptureNonce(data: sn))
             let transcript = DirectCaptureCrypto.transcript(client: hello.device, server: mine, clientPublic: hello.publicKey,
                 serverPublic: pub, clientNonce: cn, serverNonce: sn)
             let keys = try DirectCaptureCrypto.keys(privateKey: privateKey, peerPublic: hello.publicKey,
-                clientNonce: cn, serverNonce: sn, transcript: transcript, trusted: stored)
+                clientNonce: cn, serverNonce: sn, transcript: transcript, trusted: key)
             ch.authenticate(keys.session)
-            if stored == nil { try await confirmPair(DirectCaptureCrypto.code(transcript), ch: ch, run: run) }
-            guard try await ch.receive(DirectCaptureMessage.self).kind == "confirm" else { throw DirectCaptureError.refused }
+            if key == nil { try await confirmPair(DirectCaptureCrypto.code(transcript), ch: ch, run: run) }
+            let confirm = try await ch.receive(DirectCaptureMessage.self)
+            guard confirm.kind == "confirm" else { throw DirectCaptureError.refused }
             if replacement {
                 // Le message confirm vient d'être déchiffré avec la clé de session
                 // dérivée de la clé durable. Attendre la fin d'une écriture éventuelle
@@ -577,15 +772,21 @@ final class DirectCaptureService {
                 timeout(ch, seconds: 100)
             }
             try ensure(ch, run: run)
-            if stored == nil && !Keychain.setData(keys.pair, for: keyName(hello.device)) { throw DirectCaptureError.storage }
+            if key == nil && !Keychain.setData(keys.pair, for: keyName(hello.device)) { throw DirectCaptureError.storage }
             if let raw = UserDefaults.standard.string(forKey: "capture.direct.lastSender"),
                let old = UUID(uuidString: raw), old != hello.device {
                 _ = Keychain.setData(nil, for: keyName(old))
             }
             UserDefaults.standard.set(hello.device.uuidString, forKey: "capture.direct.lastSender")
+            // RG-169 : pour les carnets où l'iPhone garde des photos, dire lesquels
+            // sont dans la corbeille ou introuvables ici.
+            let states = confirm.queued.map { asked in
+                DirectCaptureQueuePolicy.classify(asked) { Self.notebookState($0, in: model.store) }
+            }
             try await ch.send(DirectCaptureMessage(kind: "ready", target: target,
                                                    courseRevisions: CourseCaptureCompatibility.canGenerateMediaRevisions,
-                                                   courseFusion: CourseCaptureCompatibility.canGenerateComposites))
+                                                   courseFusion: CourseCaptureCompatibility.canGenerateComposites,
+                                                   trashed: states?.trashed, missing: states?.missing))
             connected = true; status = "iPhone connecté"
             while true {
                 try ensure(ch, run: run)
@@ -602,6 +803,16 @@ final class DirectCaptureService {
                     try await Task.sleep(for: .milliseconds(100))
                 }
                 try ensure(ch, run: run)
+                let state = Self.notebookState(target.notebook, in: model.store)
+                if state != .present {
+                    // RG-169 : carnet supprimé pendant la réception (ici ou par la
+                    // synchronisation) : refus explicite, l'iPhone garde la photo.
+                    try await ch.send(DirectCaptureMessage(kind: "ack", id: photo.id, accepted: false,
+                                                           trashed: state == .trashed ? [target.notebook] : nil,
+                                                           missing: state == .missing ? [target.notebook] : nil))
+                    stopReceivingDeletedNotebook()
+                    throw DirectCaptureError.gone
+                }
                 receivingPhotoOwner = ch
                 defer { if receivingPhotoOwner === ch { receivingPhotoOwner = nil } }
                 let ledger = receipts

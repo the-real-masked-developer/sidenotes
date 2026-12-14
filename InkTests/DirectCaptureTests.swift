@@ -56,6 +56,95 @@ final class DirectCaptureTests: XCTestCase {
         XCTAssertEqual(try reopened.pending(a).count, 1)
         XCTAssertEqual(try reopened.read(files[1], target: a).id, second.id)
     }
+    /// RG-158 : changer de carnet ne bloque plus : les files restent séparées, se listent,
+    /// se déplacent sur choix explicite (ordre conservé) et ne se suppriment que sur demande.
+    func testRG158QueuedPhotosStaySeparateMoveOnRequestAndPairingFallsBack() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let old = target(), new = target(old.device), other = target()
+        let queue = DirectCaptureOutbox(root: root)
+        let first = try DirectCapturePhoto(notebook: old.notebook, autoCrop: true, data: Data([1, 2, 3]), captureWarning: "Secours")
+        let second = try DirectCapturePhoto(notebook: old.notebook, autoCrop: false, data: Data([4, 5]))
+        try queue.append(first, to: old); try queue.append(second, to: old)
+        try queue.append(try DirectCapturePhoto(notebook: other.notebook, autoCrop: true, data: Data([9])), to: other)
+        let listed = try queue.queues()
+        XCTAssertEqual(Set(listed.map(\.notebook)), [old.notebook, other.notebook])
+        XCTAssertEqual(listed.first { $0.notebook == old.notebook }?.count, 2)
+        XCTAssertTrue(try queue.pending(new).isEmpty, "Aucun transfert implicite vers le nouveau carnet")
+        XCTAssertEqual(try queue.move(from: old, to: new), 2)
+        XCTAssertTrue(try queue.pending(old).isEmpty)
+        let moved = try queue.pending(new).map { try queue.read($0, target: new) }
+        XCTAssertEqual(moved.map(\.id), [first.id, second.id], "Ordre conservé")
+        XCTAssertEqual(moved.first?.captureWarning, "Secours")
+        XCTAssertTrue(moved.allSatisfy { $0.valid(for: new.notebook) && !$0.valid(for: old.notebook) })
+        XCTAssertEqual(try queue.pending(other).count, 1, "Les autres files ne bougent pas")
+        XCTAssertEqual(try queue.move(from: new, to: new), 0)
+        XCTAssertEqual(try queue.discard(other), 1)
+        XCTAssertEqual(try queue.queues().map(\.notebook), [new.notebook])
+        // Jumelage : la clé durable seulement si les deux côtés l'ont ; sinon nouveau code.
+        XCTAssertTrue(DirectCapturePairingPolicy.usesStoredKey(local: true, remote: true))
+        XCTAssertFalse(DirectCapturePairingPolicy.usesStoredKey(local: true, remote: false))
+        XCTAssertFalse(DirectCapturePairingPolicy.usesStoredKey(local: false, remote: true))
+        XCTAssertFalse(DirectCapturePairingPolicy.usesStoredKey(local: true, remote: nil))
+    }
+
+    /// RG-169 : carnet supprimé → « Garder dans Fichiers » copie les octets d'origine puis vide la file ;
+    /// une reprise retrouve le fichier déjà copié ; un fichier différent du même nom n'est jamais écrasé.
+    /// Les nouveaux champs du protocole restent lisibles par une ancienne version (et inversement).
+    func testRG169ExportKeepsQueuedPhotosAndProtocolStaysCompatible() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let gone = target(), queue = DirectCaptureOutbox(root: root.appendingPathComponent("Outbox"))
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3])
+        let first = try DirectCapturePhoto(notebook: gone.notebook, autoCrop: true, data: jpeg)
+        let second = try DirectCapturePhoto(notebook: gone.notebook, autoCrop: false, data: jpeg + Data([4]))
+        try queue.append(first, to: gone); try queue.append(second, to: gone)
+        let files = root.appendingPathComponent("Fichiers")
+        XCTAssertEqual(try queue.export(gone, to: files), 2)
+        XCTAssertTrue(try queue.pending(gone).isEmpty, "File vidée seulement après écriture")
+        let written = try FileManager.default.contentsOfDirectory(at: files, includingPropertiesForKeys: nil)
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        XCTAssertEqual(written.count, 2)
+        XCTAssertEqual(Set(try written.map { try Data(contentsOf: $0) }), [first.data, second.data], "Octets d'origine")
+        XCTAssertTrue(written.allSatisfy { $0.pathExtension == "jpg" })
+        XCTAssertEqual(try queue.export(gone, to: files), 0)
+
+        // Reprise après interruption (fichier copié, file pas encore vidée) : pas d'erreur, pas de doublon.
+        try queue.append(first, to: gone)
+        let resumed = try XCTUnwrap(try queue.pending(gone).first)
+        try first.data.write(to: files.appendingPathComponent(
+            DirectCaptureQueuePolicy.exportName(queueFile: resumed.lastPathComponent, id: first.id, data: first.data)))
+        XCTAssertEqual(try queue.export(gone, to: files), 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: files.path).count, 3)
+        XCTAssertTrue(try queue.pending(gone).isEmpty)
+        // Même nom mais contenu différent : on n'écrase rien et la photo reste dans la file.
+        try queue.append(second, to: gone)
+        let clash = try XCTUnwrap(try queue.pending(gone).first)
+        try Data([9, 9]).write(to: files.appendingPathComponent(
+            DirectCaptureQueuePolicy.exportName(queueFile: clash.lastPathComponent, id: second.id, data: second.data)))
+        XCTAssertThrowsError(try queue.export(gone, to: files))
+        XCTAssertEqual(try queue.pending(gone).count, 1, "Rien de perdu en cas de conflit")
+
+        // Clichés de secours d'un carnet supprimé définitivement.
+        let drafts = CourseDraftStore(folder: root.appendingPathComponent("Drafts"))
+        let draft = CourseCaptureDraft(data: jpeg, autoCrop: true)
+        try drafts.save(draft)
+        let kept = root.appendingPathComponent("Secours")
+        XCTAssertEqual(try drafts.export(to: kept), 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: kept.path).count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: drafts.folder.path), "Journal vidé après copie")
+        XCTAssertEqual(try CourseDraftStore(folder: root.appendingPathComponent("Vide")).export(to: kept), 0)
+
+        // Compatibilité : nouveaux champs ignorés par une ancienne version, absents → nil.
+        struct OldMessage: Codable { let kind: String; var id: UUID?; var accepted: Bool? }
+        let encoder = PropertyListEncoder(); encoder.outputFormat = .binary
+        let modern = DirectCaptureMessage(kind: "ack", id: first.id, accepted: false, trashed: [gone.notebook])
+        let old = try PropertyListDecoder().decode(OldMessage.self, from: encoder.encode(modern))
+        XCTAssertEqual(old.kind, "ack"); XCTAssertEqual(old.accepted, false)
+        let fromOld = try PropertyListDecoder().decode(DirectCaptureMessage.self, from: encoder.encode(OldMessage(kind: "confirm")))
+        XCTAssertNil(fromOld.queued); XCTAssertNil(fromOld.trashed); XCTAssertNil(fromOld.missing)
+    }
+
     func testDirectCaptureReceiptSurvivesReopeningAndRejectsChangedContent() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

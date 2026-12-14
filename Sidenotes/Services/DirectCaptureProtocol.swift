@@ -5,18 +5,28 @@ import Network
 // Capture directe v1. Aucun droit de lecture/écriture de la bibliothèque distante.
 // Le protocole est distinct de celui du partage PC.
 enum DirectCaptureError: LocalizedError {
-    case invalid, disconnected, refused, destination, storage, full, timeout
+    case invalid, disconnected, refused, destination, storage, full, timeout, unsaved, declined, gone
     var errorDescription: String? {
         switch self {
         case .invalid: return "Message ou photo invalide."
         case .disconnected: return "Connexion interrompue."
         case .refused: return "Jumelage refusé ou incompatible."
         case .destination: return "Le carnet de destination a changé."
+        case .unsaved: return "La dernière photo n'est pas encore enregistrée sur l'iPhone : réessaie ou abandonne-la avant de changer de carnet."
+        case .declined: return "Carnet non choisi · touche Reconnecter pour le proposer à nouveau."
+        case .gone: return "Carnet supprimé sur l'iPad · photos conservées sur l'iPhone."
         case .storage: return "Enregistrement non confirmé."
         case .full: return "File d'attente pleine : reconnecte l'iPad avant de continuer."
         case .timeout: return "Délai de connexion dépassé."
         }
     }
+}
+
+/// RG-158 : la clé durable ne sert que si les deux appareils l'ont encore. Si l'un
+/// des deux a oublié le jumelage, les deux refont un jumelage avec comparaison du
+/// code (même sécurité qu'un premier jumelage) au lieu d'un refus définitif.
+enum DirectCapturePairingPolicy {
+    static func usesStoredKey(local: Bool, remote: Bool?) -> Bool { local && remote == true }
 }
 
 /// L'ancien canal ne peut être remplacé que par le même appareil
@@ -127,6 +137,79 @@ struct DirectCaptureOutbox: Sendable {
         guard try read(url, target: target).id == id else { throw DirectCaptureError.invalid }
         try FileManager.default.removeItem(at: url)
     }
+
+    /// RG-158 : files non vides (appareil, carnet, nombre de photos), une par destination.
+    struct Queue: Equatable, Sendable {
+        let device: UUID
+        let notebook: UUID
+        let count: Int
+    }
+    func queues() throws -> [Queue] {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root.path) else { return [] }
+        var result: [Queue] = []
+        for deviceURL in try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
+            guard let device = UUID(uuidString: deviceURL.lastPathComponent) else { continue }
+            for notebookURL in (try? fm.contentsOfDirectory(at: deviceURL, includingPropertiesForKeys: nil)) ?? [] {
+                guard let notebook = UUID(uuidString: notebookURL.lastPathComponent) else { continue }
+                let count = try pending(DirectCaptureTarget(device: device, notebook: notebook, title: "")).count
+                if count > 0 { result.append(Queue(device: device, notebook: notebook, count: count)) }
+            }
+        }
+        return result.sorted { ($0.device.uuidString, $0.notebook.uuidString) < ($1.device.uuidString, $1.notebook.uuidString) }
+    }
+
+    /// Choix explicite de l'utilisateur : les photos en attente rejoignent un autre carnet,
+    /// dans leur ordre. Chaque photo est d'abord écrite dans la nouvelle file, puis retirée
+    /// de l'ancienne : une interruption ne perd rien (au pire, une photo dans les deux files).
+    @discardableResult
+    func move(from source: DirectCaptureTarget, to destination: DirectCaptureTarget) throws -> Int {
+        guard !source.sameDestination(as: destination) else { return 0 }
+        var moved = 0
+        for url in try pending(source) {
+            let photo = try read(url, target: source)
+            let copy = try DirectCapturePhoto(id: photo.id, notebook: destination.notebook, autoCrop: photo.autoCrop,
+                                              data: photo.data, chosen: photo.chosen,
+                                              captureWarning: photo.captureWarning, revision: photo.revision)
+            try append(copy, to: destination)
+            try FileManager.default.removeItem(at: url)
+            moved += 1
+        }
+        return moved
+    }
+
+    /// RG-169 : « Garder dans Fichiers » : chaque photo est copiée telle quelle
+    /// (octets d'origine) dans `folder`, puis retirée de la file seulement après
+    /// écriture. Une reprise après interruption retrouve le fichier déjà copié
+    /// (même contenu) ; un fichier différent du même nom n'est jamais écrasé.
+    @discardableResult
+    func export(_ target: DirectCaptureTarget, to folder: URL) throws -> Int {
+        let fm = FileManager.default
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        var exported = 0
+        for url in try pending(target) {
+            let photo = try read(url, target: target)
+            let dest = folder.appendingPathComponent(
+                DirectCaptureQueuePolicy.exportName(queueFile: url.lastPathComponent, id: photo.id, data: photo.data))
+            if fm.fileExists(atPath: dest.path) {
+                guard let existing = try? Data(contentsOf: dest),
+                      ShareCrypto.same(ShareCrypto.sha256(existing), photo.digest) else { throw DirectCaptureError.storage }
+            } else {
+                try photo.data.write(to: dest, options: .atomic)
+            }
+            try fm.removeItem(at: url)
+            exported += 1
+        }
+        return exported
+    }
+
+    /// Suppression demandée et confirmée par l'utilisateur, jamais automatique.
+    @discardableResult
+    func discard(_ target: DirectCaptureTarget) throws -> Int {
+        let files = try pending(target)
+        for url in files { try FileManager.default.removeItem(at: url) }
+        return files.count
+    }
 }
 
 /// Accusés durables indépendants de l'encre, de l'undo et du déplacement d'une photo.
@@ -169,6 +252,12 @@ struct DirectCaptureMessage: Codable, Sendable {
     // Extension négociée après authentification ; absence = ancien récepteur.
     var courseRevisions: Bool? = nil
     var courseFusion: Bool? = nil
+    // RG-169 : « confirm » de l'iPhone : carnets pour lesquels il garde des photos ;
+    // « ready »/« ack » de l'iPad : ceux qui sont dans sa corbeille ou introuvables.
+    // Champs absents = ancien appareil (ignorés au décodage par les anciennes versions).
+    var queued: [UUID]? = nil
+    var trashed: [UUID]? = nil
+    var missing: [UUID]? = nil
 }
 
 /// Séparation cryptographique du partage PC, même primitives déjà éprouvées.

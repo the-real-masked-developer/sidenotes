@@ -216,7 +216,7 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
 - **Dès la création, depuis la bibliothèque** : **＋ › Nouveau cours avec diapos** (ou appui long sur un dossier › *Nouveau cours avec diapos dans ce dossier*, ou *Nouveau carnet › Type de carnet › Cours avec diapos*). Choisis ta page (aperçu en direct) : le carnet s'ouvre sur une page à cadres prête.
 - **Ou plus tard** : dans le carnet, **⋯ › Carnet › Diapos et notes…** (les mêmes réglages de rôle, de page et d'IA sont disponibles dès la création).
 - **Sur l'iPad qui reçoit :** ouvre ton carnet, choisis **Diapos et notes › J'écris, les diapos arrivent › Commencer le cours**. Le bouton Mode cours indique l'état de la réception. Le carnet reste sur l'iPad.
-- **Sur l'iPhone qui photographie : Caméra déportée.** Depuis l'accueil ou l'appui long sur l'icône Sidenotes, ouvre la **Caméra déportée**, puis sélectionne l'appareil affiché. Au premier jumelage, compare le code sur les deux écrans et confirme sur chacun ; valide le carnet de destination. La caméra s'ouvre. Tu peux reprendre le dernier carnet hors connexion, sans l'avoir dans ta bibliothèque iPhone. Les nouvelles photos restent dans une file locale jusqu'à confirmation de leur sauvegarde sur l'iPad. Une reconnexion au même carnet ne demande pas de nouveau code. La session réseau est reconstruite à la réouverture après verrouillage ; le carnet et les photos en attente restent associés. La caméra ne capture pas pendant le verrouillage. Une prise Auto interrompue avant remise de la photo peut être retentée au retour ; les photos déjà enregistrées restent dans la file. La capture locale reste disponible depuis le carnet.
+- **Sur l'iPhone qui photographie : Caméra déportée.** Depuis l'accueil ou l'appui long sur l'icône Sidenotes, ouvre la **Caméra déportée**, puis sélectionne l'appareil affiché. Au premier jumelage, compare le code sur les deux écrans et confirme sur chacun ; valide le carnet de destination. La caméra s'ouvre. Tu peux reprendre le dernier carnet hors connexion, sans l'avoir dans ta bibliothèque iPhone. Les nouvelles photos restent dans une file locale jusqu'à confirmation de leur sauvegarde sur l'iPad ; si leur carnet est supprimé entre-temps, elles restent sur l'iPhone et tu choisis où les envoyer (autre carnet, Fichiers) ou de les supprimer. Une reconnexion au même carnet ne demande pas de nouveau code. La session réseau est reconstruite à la réouverture après verrouillage ; le carnet et les photos en attente restent associés. La caméra ne capture pas pendant le verrouillage. Une prise Auto interrompue avant remise de la photo peut être retentée au retour ; les photos déjà enregistrées restent dans la file. La capture locale reste disponible depuis le carnet.
 
 **1. Comment tu travailles ?** (choix propre à chaque appareil)
 
@@ -264,8 +264,8 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
 
 ### Bibliothèque (accueil)
 - **❤️ Favoris** : bouton ⋯ d'un carnet ou d'un dossier › *Ajouter aux favoris*. Ils s'affichent **en haut de l'accueil**, avec un petit cœur rose.
-- **Ranger par glisser-déposer** : **maintiens** un carnet ou un dossier, puis **glisse-le sur un dossier** (il s'entoure) et relâche. Si plusieurs éléments sont sélectionnés, ils partent tous. Dans un dossier, une zone « Dépose ici pour sortir » apparaît en haut pendant le glissé.
-- **En haut à droite, en un toucher** : 📁＋ **nouveau dossier**, ⬇︎📄 **importer un PDF**, 🃏 **flashcards** (choisis un carnet et révise sans l'ouvrir), puis ＋ (nouveau carnet, importer un .sidenotes) et ⚙️ Réglages.
+- **Ranger par glisser-déposer** : **maintiens** un carnet ou un dossier, puis **glisse-le sur un dossier** (il s'entoure) et relâche. Un **dossier maintenu se soulève** simplement (il ne lance plus la sélection multiple) ; un carnet maintenu passe en sélection multiple, comme avant. Si l'élément glissé fait partie d'une sélection, toute la sélection part avec lui. Dans un dossier, une zone « Dépose ici pour sortir » apparaît en haut pendant le glissé.
+- **En haut à droite, en un toucher** : 📁＋ **nouveau dossier**, ⬇︎📄 **importer un PDF**, 🃏 **flashcards** (choisis un carnet et révise sans l'ouvrir), puis ＋ (nouveau carnet, importer un .sidenotes) et ⚙️ Réglages. **⚙️ Réglages reste là aussi à l'intérieur d'un dossier.**
 - **Dossiers et sous-dossiers** avec couleur et **icône au centre** : symboles d'études et de sciences, et tout un groupe **médecine vétérinaire** (patte, chien, chat, cheval, vache, chèvre, lapin, oiseau, poisson, tortue, bactérie, virus, cœur, cerveau, poumons, stéthoscope, tube à essai, fiole, seringue, pilules, perfusion, thermomètre, ECG, blouse, fiche de soin, sonde d'écho, radiographie…), tous en monochrome. Ou n'importe quel emoji.
 - **Forme des dossiers** *(collection Horizons 2026)* : dans la fiche d'un dossier, choisis **Classique** (le dossier habituel), **Pochette** (rabat et bouton pression), **Onglets** (intercalaires qui dépassent), **Classeur** (dos et anneaux), **Galet** (tuile douce façon icône d'app) ou **Boîte** d'archives (l'icône se pose sur son étiquette). Les couleurs sont rangées par famille ; sur une couleur claire, l'icône passe en foncé pour rester lisible. Nouveau groupe d'icônes **Matières et passions** (microbe, fossile, montagne, soleil, puzzle, jumelles, trophée, cinéma, musique, sport, café…). **50 icônes de sciences** dessinées pour Sidenotes, monochromes comme les pictogrammes vétérinaires, en six groupes :
   - *Biologie* : microscope, ADN, cellule, neurone, mitochondrie, chromosome, globules rouges, boîte de Petri, pipette, champignon, germination, arbre phylogénétique ;
@@ -282,7 +282,8 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
   - six étiquettes en plus : **Onglet**, **Tampon**, **Ticket**, **Post-it**, **Givre** et **Trait** ;
   - **40 couleurs** de couverture en plus, rangées en familles : *Sarcelle*, *Bleu lumineux*, *Terre radiante*, *Fruits et fleurs*, *Neutres doux*. Sur ces nouveaux styles, le titre prend automatiquement l'encre (claire ou foncée) la plus lisible sur le fond. Chaque vignette montre la couverture telle qu'elle sera ; se change aussi plus tard (*Personnaliser la couverture…* ou, dans le carnet, *⋯ › Carnet*). Le titre de la couverture reste **net à tous les zooms**.
 - **Bouton ⋯ en haut à droite** de chaque carnet ou dossier : favori, renommer, **Personnaliser la couverture…** (couleur, style, étiquette et police en vignettes, avec aperçu), déplacer, supprimer. L'étoile des favoris est en haut à gauche.
-- **Appui long** sur un carnet ou un dossier : sélection multiple (supprimer, déplacer).
+- **Sélection multiple** : appui long sur un carnet, bouton ✓ en haut, ou glisser à deux doigts. Une barre **centrée en bas** affiche, dans l'ordre : le nombre d'éléments, **Tout**, **Déplacer**, **Options** (quand un seul dossier est choisi : favori, modifier, nouveau sous-dossier), **Supprimer** (en rouge, à droite) et **Terminer**. Sur iPhone, seules les icônes restent si la place manque.
+- Dans les menus ⋯, **Supprimer / Mettre à la corbeille** est toujours **tout en bas**, séparé des autres actions.
 - **📄 Importer un PDF** (bouton ⬇︎📄 en haut) : choisis le fichier, donne un titre, ajoute une **couverture** si tu veux, puis *Créer*.
   - **Chaque page du PDF devient une page du carnet**, sur laquelle tu écris au stylet, **nette à tous les zooms** (texte et schémas du PDF dessinés à la finesse de l'écran).
   - L'import se fait **en arrière-plan** avec sa progression (« Import des pages : 12 / 80 ») : même un gros PDF ne bloque pas l'app.
@@ -324,8 +325,9 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
 - **Tableaux** (icône ▦ dans la barre des outils) : **glisse le doigt sur la grille** pour choisir la taille, active ou non la **ligne d'en-tête** et choisis sa couleur. Touche un tableau (au doigt) pour le sélectionner : sa barre propose **en-tête**, **couleur de l'en-tête**, **couleur des bordures**, + ligne, + colonne, **Écrire**, pivoter, dupliquer, supprimer. Tire un coin pour le redimensionner. On peut en mettre sur **n'importe quelle page, couverture comprise**.
 - **Mode Objet** (séparé du lasso) : touche une image, une photo, une zone de texte ou un tableau. Il est sélectionné, quel que soit l'outil :
   - **doigt posé sur l'objet** : c'est l'objet qui se déplace (la page ne défile pas) ; **doigt ailleurs** : les pages défilent normalement, l'objet reste sélectionné ;
-  - **coins** : agrandir / réduire en gardant les proportions ;
+  - **coins** : agrandir / réduire en gardant les proportions (une zone de texte grandit **avec son texte**, comme l'aperçu pendant le geste) ;
   - **milieu des côtés** : seulement plus large, ou seulement plus haut (une photo s'étire ; une zone de texte s'élargit ou s'allonge, son texte se réorganise **sans changer de taille**) ;
+  - zone de texte sélectionnée : **A− / A+** dans la mini-barre pour la taille du texte (de 6 à 72 pt) ;
   - poignée ronde pour **pivoter** (crans de 15°), du côté opposé à la mini-barre.
   - La mini-barre et les poignées restent **toujours dans la page**, donc toujours touchables, même pour un objet collé au bord.
   - Touche ailleurs pour revenir à ton outil. Le **lasso**, lui, sert à entourer des traits (et ce qu'ils contiennent).
@@ -346,7 +348,7 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
 | 🖍 **Surligneur** | Trait **fluo** rond, cumulatif, sous l'encre manuscrite | Dans la **barre flottante**, entre le stylo et la gomme : un feutre dont l'icône prend **la couleur du surligneur choisi**. Un toucher pour surligner, encore un pour ses options (**stabilisation**, **« Lignes droites »**). Touche le stylo de la barre flottante pour revenir à l'écriture. 10 couleurs fluo, 5 épaisseurs. |
 | 🧽 **Gomme** | **Partielle** (par défaut) ou *trait entier* | **Double-tap sur l'Apple Pencil** pour passer à la gomme et revenir. |
 | ➰ **Lasso** | Sélectionner, déplacer, **redimensionner** | Deux icônes : **contour libre** ou **rectangle** en pointillés. Le choix est mémorisé et l'icône de l'outil change avec. Ou touche une image, un texte ou une photo. **Coins : agrandir ; milieu des côtés : étirer**, sans changer l'épaisseur des traits. Mini-barre : couleur, dupliquer, supprimer. |
-| 🔤 **Texte** (ABC) | Zones de texte au clavier | Touche la page pour en poser une : ✥ déplace, ↔ élargit, ↕ allonge (place pour écrire). Couleur et taille en bas. Arrivée en bas de la page, la police s'ajuste pour que tout tienne. |
+| 🔤 **Texte** (ABC) | Zones de texte au clavier | Touche la page pour en poser une : ✥ déplace, ↔ élargit, ↕ allonge (place pour écrire). Couleur et taille (A− / A+) en bas. Arrivée en bas de la page, la police s'ajuste pour que tout tienne ; A+ remonte la zone pour garder la taille choisie. |
 | △ **Formes** | Lignes, cercles, rectangles, triangles parfaits | Trace la forme, puis **garde le stylet immobile une demi-seconde**. |
 | ┄ **Pointillés** | Trait en tirets | Dans les options du stylo. |
 
@@ -489,7 +491,7 @@ Juste après la photo, elle est **déjà sélectionnée** : tire un coin pour la
 
 **Retrouver ses options** : touche la diapo **du doigt** (sans faire défiler), même en écrivant au stylo : elle se sélectionne avec sa mini-barre. Quand tu la désélectionnes (✓ ou toucher ailleurs), tu retrouves ton outil.
 
-**Taille du texte** : le texte de la diapo a la **taille de police du document** (*Réglages › Pages*). Agrandir la photo, ou une zone de texte, **ne grossit pas le texte** : la zone change de taille et le texte se réorganise.
+**Taille du texte** : le texte de la diapo a la **taille de police du document** (*Réglages › Pages*). Agrandir la photo, ou étirer une zone de texte par le milieu d'un côté, **ne grossit pas le texte** : la zone change de taille et le texte se réorganise. Pour grossir le texte d'une zone : tire un **coin**, ou **A+** dans sa mini-barre.
 
 La mini-barre :
 
@@ -542,8 +544,8 @@ Autres choix dans **Réglages › Photos de diapo › Placement** :
 - **Page aérée** : sur la page, chaque note ne montre que **l'essentiel**, en 2 à 4 puces courtes avec les mots-clés en **gras**. Le **détail complet** se déplie dans la fiche de la photo (bouton **I**).
 - **Une seule requête IA par photo**, quel que soit le nombre de notes : c'est économe en quota.
 - **Couper les notes de l'IA pour un carnet** : *⋯ › Carnet › Notes de l'IA après chaque photo*. Ce choix ne vaut que pour ce carnet (le réglage général reste dans les Réglages).
-- **La zone de notes est indépendante de la photo** : touche-la pour la sélectionner, puis glisse-la pour la **déplacer** ou tire un coin pour la **redimensionner** (elle s'élargit ou se resserre, le texte se réorganise). Avec l'outil **Texte**, tu peux aussi **modifier** son contenu.
-- **La taille du texte ne dépend pas de la taille de la zone** : elle est réduite automatiquement seulement si la zone dépasserait le bas de la page (jusqu'à 6 pt). Remonte la zone ou élargis-la : le texte reprend sa taille.
+- **La zone de notes est indépendante de la photo** : touche-la pour la sélectionner (*Poser les notes dans la page* du volet IA la sélectionne directement), puis glisse-la pour la **déplacer** : elle reste où tu la lâches. Tire un **coin** pour la redimensionner avec son texte, ou le **milieu d'un côté** pour l'élargir sans changer la taille du texte. **A− / A+** dans la mini-barre règlent la taille du texte. Avec l'outil **Texte**, tu peux aussi **modifier** son contenu.
+- **Près du bas de la page**, le texte est réduit automatiquement pour que tout tienne (jusqu'à 6 pt). Remonte la zone ou élargis-la : le texte reprend sa taille. **A+** remonte la zone juste assez pour garder la taille choisie.
 - Le bouton 📝 de la mini-barre de la photo **affiche ou retire** la zone de notes ; s'il n'y a pas encore de notes, il les **génère**. Les réponses de l'**assistant IA** ajoutées à la page arrivent elles aussi dans des zones de ce type.
 - Les anciennes notes en cartes (versions précédentes) passent dans une zone de texte au premier toucher du bouton 📝.
 - Pour **régénérer** ou **supprimer une note** : mini-barre de la photo › **I** (texte de la diapo).
@@ -720,6 +722,31 @@ Ce qu'il faut savoir :
 ## 🛟 Problèmes fréquents
 
 <details>
+<summary><b>Caméra déportée : l'iPhone ne se connecte plus à l'iPad / « Carnet non choisi »</b></summary>
+
+1. Sur l'iPhone, touche **Reconnecter** : l'iPad propose à nouveau le carnet ; accepte-le sur l'iPad.
+2. Des photos prises pour **un autre carnet** sont gardées à part sur l'iPhone (section *Photos en attente pour d'autres carnets*). Touche le menu ⋯ de la ligne pour les **envoyer dans le carnet ouvert**, les **garder dans Fichiers** ou les **supprimer**. Quand tu acceptes un nouveau carnet, l'iPhone te propose aussi « Envoyer aussi les photos en attente dans ce carnet ».
+3. Toujours bloqué : **Oublier** l'iPad sur l'iPhone, puis reconnecte-toi et compare le code ; il suffit d'oublier d'un seul côté.
+4. Seule une photo **pas encore enregistrée sur l'iPhone** empêche de changer de carnet : réessaie-la ou abandonne-la d'abord.
+</details>
+
+<details>
+<summary><b>Caméra déportée : des photos attendaient un carnet qui a été supprimé</b></summary>
+
+Rien n'est perdu : les photos restent sur l'iPhone.
+1. Sur l'iPad, ouvre **un autre carnet** en réception (« J'écris, les diapos arrivent »), puis touche **Reconnecter** sur l'iPhone.
+2. L'iPhone affiche « Carnet supprimé sur l'iPad » (ou « dans la corbeille ») à côté des photos concernées.
+3. Choisis : **Envoyer ce carnet et les photos en attente** (dans le carnet ouvert), **Garder dans Fichiers** (*Fichiers › Sur mon iPhone › Sidenotes › Photos en attente › nom du carnet*), ou **Supprimer**.
+4. Le carnet est seulement dans la corbeille ? **Restaure-le** sur l'iPad et rouvre-le en réception : les photos partent toutes seules.
+</details>
+
+<details>
+<summary><b>L'app a planté : comment aider à trouver la cause ?</b></summary>
+
+Depuis le 14/12/2026, l'app range un rapport dans **Fichiers › Sur mon iPad (ou iPhone) › Sidenotes › Diagnostics** (fichiers « Plantage … » ou « Blocage … », souvent le lendemain : iOS les livre en différé). Tu peux aussi aller dans **Réglages › Confidentialité et sécurité › Analyses et améliorations › Données d'analyse** et chercher les lignes qui commencent par « Sidenotes ». Partage le fichier : il ne contient pas tes notes.
+</details>
+
+<details>
 <summary><b>Mesure d'énergie : « Batterie : non disponible » ou batterie qui ne bouge pas</b></summary>
 
 iPadOS donne le niveau de batterie par paliers : sur 15 min, il peut ne baisser que de quelques points, voire pas du tout. Compare surtout la ligne **Processeur de l'app** et l'**activité graphique**, et refais chaque mesure deux fois. Si l'iPad était branché, le rapport l'indique : la batterie n'est alors pas interprétable. Si la mesure s'arrête au bout de quelques secondes avec « Mesure trop courte », relance-la et laisse-la tourner.
@@ -876,6 +903,22 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 14/12/2026 — **Corrections suite à tes retours** (à vérifier sur iPad/iPhone) :
+  - **Mode diapo** : après avoir ajouté des pages, la photo suivante continue **à la suite de la dernière diapo** au lieu d'aller sur la nouvelle page (RG-157). Le **volet IA reste fermé** au démarrage du cours (RG-155).
+  - **Volets** : un simple toucher sur le carnet, en dehors du volet des pages, le ferme (RG-156).
+  - **Caméra déportée** : le message « Le carnet de destination a changé » ne bloque plus. Les photos en attente pour l'ancien carnet restent sur l'iPhone, à part : tu peux les envoyer dans le nouveau carnet ou les supprimer. « Oublier » fonctionne même si un seul appareil a oublié l'autre (RG-158).
+  - **Plantage après une photo** : calculs de la caméra protégés contre les valeurs hors limites ; en cas de plantage, un rapport est gardé dans *Fichiers › Sidenotes › Diagnostics* pour comprendre la cause (RG-159).
+  - **Fluo (Metal)** : effacer un surlignage après avoir fait défiler n'affiche plus de rectangle blanc autour des marques (RG-160).
+  - **Stylet** : au relevé, le cercle de survol ne saute plus brièvement ailleurs (RG-161).
+  - **Diapos et images** : une photo libre (par exemple une diapo coupée puis collée) ou une image lâchée **au centre d'un cadre libre** s'y insère ; l'image devient une diapo et son texte est lu (RG-162). **Tiens une diapo d'un doigt et fais défiler de l'autre** pour l'emmener plus loin (RG-163).
+  - **Volet des pages** : la page affichée est entourée en violet, les pages cochées en **bleu** (le bleu l'emporte si c'est la même page) ; dans *Plus*, **Supprimer est tout en bas** (RG-164/165).
+  - **Bibliothèque** : un dossier maintenu se glisse sans lancer la sélection, nouvelle barre de sélection centrée et lisible, Réglages accessibles dans les dossiers (RG-166/167/168).
+  - **Photos en attente et carnet supprimé** : si le carnet de destination est supprimé (sur l'iPad, sur l'iPhone via la synchronisation, ou les deux), l'iPad le signale à l'iPhone. Les photos restent sur l'iPhone, marquées « Carnet supprimé » ou « dans la corbeille » : envoie-les dans le carnet ouvert, **garde-les dans Fichiers** (*Sidenotes › Photos en attente*) ou supprime-les. Les photos de secours d'un carnet effacé définitivement sont, elles aussi, rangées dans Fichiers. Rien n'est supprimé sans ton accord (RG-169).
+  - **Volet IA** : les réponses s'affichent proprement : titres, puces, gras, tableaux, code et formules simples (H₂O, x², ½) au lieu des symboles « ## », « ** », « | » ou « $ » ; la copie, l'export et les pages compilées sont aussi sans symboles (RG-170).
+  - **Fermer un volet ne fait plus défiler le carnet** : à l'ouverture ou à la fermeture du volet IA (ou des pages à côté), et en tournant l'iPad, tu restes sur la même ligne avec le même zoom (RG-171).
+  - **Volet des pages** : le défilement marche aussi quand le doigt part d'un aperçu de page ; pour réordonner, maintiens l'aperçu puis glisse (RG-172).
+  - **Notes de l'IA posées dans la page** : *Poser les notes dans la page* (volet IA) sélectionne tout de suite la zone. Elle **reste où tu la lâches** (elle ne remonte plus toute seule quand tu touches ailleurs). **Tire un coin** : la zone et son texte grandissent ensemble ; **A− / A+** dans la mini-barre (et dans la barre de l'outil Texte) règlent la taille du texte. Valable pour toutes les zones de texte (RG-173).
 
 - 13/12/2026 — **Mesure d'énergie intégrée** (Réglages › Pages) : 5, 15 ou 30 min de relevés (batterie, processeur, mémoire, température, activité graphique Metal), puis un rapport texte à partager pour comparer les moteurs Normal et Metal.
 
@@ -1254,8 +1297,8 @@ Les contrôles de rendu Metal 4 distinguent le simulateur et les appareils compa
 
 - CI-06b : correction de compilation de deux attentes dans les tests de démarrage, sans modification de l'application ni réduction des contrôles.
 
-### Volet IA des diapos et notes (RG-137)
-En mode Diapos et notes, le volet s'ouvre par défaut à droite, aligné avec celui des pages. Le bouton IA est placé juste avant Diapos et notes : il ouvre ou ferme le volet, même pendant un cours. La croix permet aussi de le fermer pour retrouver toute la largeur d'écriture. Touche ailleurs dans le carnet pour revenir à toutes les diapositives. Si toutes sont déjà affichées, ce toucher ferme le volet. Le premier toucher après sélection ne ferme donc pas le volet ; le bouton Toutes réinitialise seulement le filtre. Quatre onglets : retranscription du texte original par IA, explication détaillée adaptée à « Personnaliser l'IA », compléments utiles et corrections. Touche une diapo pour filtrer, ou une carte du volet pour revenir à son emplacement. La conversation reste accessible en bas. Le réglage de génération automatique reste indépendant ; générer les contenus manquants utilise le fournisseur choisi. Dans les options, « Compiler les notes en fin de carnet » permet de choisir plusieurs catégories et de créer des pages clavier éditables pour toutes les diapos sans nouvelle requête. Le contenu non généré est indiqué et les sources sont conservées. Mets à jour les autres appareils avant d'éditer un carnet contenant une retranscription IA : les anciennes versions le protègent en lecture seule.
+### Volet IA des diapos et notes (RG-137, RG-155)
+En mode Diapos et notes, le volet est **fermé au démarrage du cours** (depuis le 14/12/2026) ; ses réponses sont mises en forme (titres, puces, gras, tableaux, formules simples) au lieu d'afficher les symboles markdown, et l'ouvrir ou le fermer ne fait pas défiler le carnet : touche le bouton IA pour l'ouvrir à droite, aligné avec celui des pages. Le bouton IA est placé juste avant Diapos et notes : il ouvre ou ferme le volet, même pendant un cours. La croix permet aussi de le fermer pour retrouver toute la largeur d'écriture. Touche ailleurs dans le carnet pour revenir à toutes les diapositives. Si toutes sont déjà affichées, ce toucher ferme le volet. Le premier toucher après sélection ne ferme donc pas le volet ; le bouton Toutes réinitialise seulement le filtre. Quatre onglets : retranscription du texte original par IA, explication détaillée adaptée à « Personnaliser l'IA », compléments utiles et corrections. Touche une diapo pour filtrer, ou une carte du volet pour revenir à son emplacement. La conversation reste accessible en bas. Le réglage de génération automatique reste indépendant ; générer les contenus manquants utilise le fournisseur choisi. Dans les options, « Compiler les notes en fin de carnet » permet de choisir plusieurs catégories et de créer des pages clavier éditables pour toutes les diapos sans nouvelle requête. Le contenu non généré est indiqué et les sources sont conservées. Mets à jour les autres appareils avant d'éditer un carnet contenant une retranscription IA : les anciennes versions le protègent en lecture seule.
 - 09/12/2026 — RG-137 (candidat) : nouveau volet IA permanent, navigation par diapo et compilation en notes clavier ; validation CI et iPad requises.
 
 - 09/12/2026 — RG-137a : correction d'une déclaration Swift dupliquée dans le nouveau volet IA ; validation intégrale toujours requise.

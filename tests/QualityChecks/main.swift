@@ -566,8 +566,36 @@ func lectureChecks() {
     require(abs(fitted.height - 100) < 0.01 && abs(fitted.midX - 100) < 0.01, "photo d'un autre format : ajustée et centrée dans son cadre")
     require(LectureGrid.slot(at: CGPoint(x: l4.slots[2].midX, y: l4.slots[2].midY), in: l4) == 2, "diapo lâchée sur le 3e cadre")
     require(LectureGrid.slot(at: CGPoint(x: l4.notes[0].midX, y: l4.notes[0].midY), in: l4) == nil, "lâchée dans les notes : aucun cadre")
+    // RG-162 : photo libre ou image lâchée au centre d'un cadre libre.
+    let c2 = CGPoint(x: l4.slots[2].midX, y: l4.slots[2].midY)
+    require(LectureGrid.centralFreeSlot(at: c2, in: l4, filled: []) == 2, "RG-162 : centre du 3e cadre libre")
+    require(LectureGrid.centralFreeSlot(at: c2, in: l4, filled: [2]) == nil, "RG-162 : cadre déjà occupé, objet laissé libre")
+    let edge2 = CGPoint(x: l4.slots[2].minX + l4.slots[2].width * 0.1, y: l4.slots[2].midY)
+    require(LectureGrid.centralFreeSlot(at: edge2, in: l4, filled: []) == nil, "RG-162 : posé sur le bord, pas inséré")
+    require(LectureGrid.centralFreeSlot(at: CGPoint(x: l4.notes[0].midX, y: l4.notes[0].midY), in: l4, filled: []) == nil,
+            "RG-162 : dans les notes, aucun cadre")
+    require(LectureGrid.centralFreeSlot(at: CGPoint(x: CGFloat.nan, y: 10), in: l4, filled: []) == nil, "RG-162 : point invalide")
     require(LectureGrid.nextSlot(filled: [], count: 3) == 0 && LectureGrid.nextSlot(filled: [0, 2], count: 3) == nil
             && LectureGrid.nextSlot(filled: [0], count: 3) == 1, "cadre suivant après le dernier rempli")
+    // RG-157 : la diapo suivante va à la suite de la dernière, pas sur une page ajoutée plus loin.
+    typealias PS = LectureGrid.PageSlots
+    let added: [PS] = [PS(count: 3, filled: [0, 1, 2]), PS(count: 3, filled: [0]), PS(count: 3), PS(count: nil), PS(count: 3)]
+    require(LectureGrid.placement(pages: added) == .slot(page: 1, slot: 1), "RG-157 : cadre libre après la dernière diapo")
+    let fullThenAdded: [PS] = [PS(count: 2, filled: [0, 1]), PS(count: nil), PS(count: 2), PS(count: 2)]
+    require(LectureGrid.placement(pages: fullThenAdded) == .slot(page: 2, slot: 0), "RG-157 : page pleine → page à cadres suivante")
+    require(LectureGrid.placement(pages: [PS(count: 2, filled: [1]), PS(count: nil)]) == .newPage(after: 0),
+            "RG-157 : plus de cadre libre → nouvelle page après la dernière page à cadres")
+    require(LectureGrid.placement(pages: [PS(count: nil), PS(count: 2), PS(count: 2)]) == .slot(page: 1, slot: 0),
+            "RG-157 : aucun cliché → première page à cadres")
+    require(LectureGrid.placement(pages: [PS(count: nil)]) == .newPage(after: nil), "RG-157 : aucune page à cadres")
+    require(LectureGrid.placement(pages: [PS(count: 2, filled: [0]), PS(count: 4)], preferred: 1) == .slot(page: 1, slot: 0),
+            "RG-157 : page visée explicitement")
+    require(LectureGrid.placement(pages: [PS(count: 2, filled: [0], current: false), PS(count: nil), PS(count: 3)]) == .slot(page: 2, slot: 0),
+            "RG-157 : une page d'un ancien réglage n'est pas complétée")
+    require(LectureGrid.placement(pages: [PS(count: 2, filled: [0], current: false)]) == .newPage(after: 0),
+            "RG-157 : nouveau réglage → nouvelle page")
+    require(LectureGrid.placement(pages: [PS(count: 2, filled: [0, 1]), PS(count: 2, filled: [1])]) == .newPage(after: 1),
+            "RG-157 : un trou plus haut n'est jamais bouché")
 }
 lectureChecks()
 
@@ -1762,6 +1790,13 @@ func slideCaptureEngineChecks() {
     require(CourseSensorPolicy.clamp(5, ranges: [1...30]) == 5 && CourseSensorPolicy.clamp(5, ranges: [15...30]) == 15 &&
             CourseSensorPolicy.clamp(5, ranges: [24...24, 30...30]) == 24 && CourseSensorPolicy.clamp(5, ranges: []) == nil,
             "RG-153 : cadence dans les plages du format")
+    // RG-159 : indice de pixel sûr (aucun plantage de conversion pour un point hors image ou non fini).
+    require(PixelIndex.clamped(.nan, count: 10) == 0 && PixelIndex.clamped(.infinity, count: 10) == 0
+            && PixelIndex.clamped(1e30, count: 10) == 9 && PixelIndex.clamped(-1e30, count: 10) == 0
+            && PixelIndex.clamped(-0.4, count: 10) == 0 && PixelIndex.clamped(3.99, count: 10) == 3
+            && PixelIndex.clamped(9.5, count: 10) == 9 && PixelIndex.clamped(5, count: 0) == 0,
+            "RG-159 : indices de pixel bornés avant conversion")
+    require(CourseSensorPolicy.quarterTurns(angle: .nan) == 0, "RG-159 : angle non fini")
     require(CourseSensorPolicy.quarterTurns(angle: 90) == 1 && CourseSensorPolicy.quarterTurns(angle: 270) == 3 &&
             CourseSensorPolicy.quarterTurns(angle: -90) == 3 && CourseSensorPolicy.quarterTurns(angle: 0) == 0, "RG-152 : quarts de tour")
     let upright = CourseSensorPolicy.uprightPoint(x: 0, y: 0, turns: 1), corner = CourseSensorPolicy.uprightPoint(x: 1, y: 0, turns: 1)
@@ -1854,3 +1889,189 @@ func energyMeasurementChecks() {
     print("PASS: NRJ-01 integrated energy measurement (summary, warnings, report, table)")
 }
 energyMeasurementChecks()
+
+// RG-169 : photos en attente pour un carnet supprimé (iPad, iPhone ou les deux).
+func directCaptureQueueChecks() {
+    typealias P = DirectCaptureQueuePolicy
+    let device = UUID(), a = UUID(), b = UUID(), c = UUID()
+    let many = (0..<100).map { _ in UUID() }
+    require(P.asked([a, a, b]).count == 2 && P.asked(many).count == P.maxAsked && P.asked([]).isEmpty,
+            "RG-169 : demande sans doublon et bornée")
+    let states: [UUID: DirectCaptureNotebookState] = [a: .present, b: .trashed, c: .missing]
+    let classified = P.classify([a, b, c, b]) { states[$0] ?? .missing }
+    require(classified.trashed == [b] && classified.missing == [c], "RG-169 : l'iPad classe corbeille / introuvable")
+    require(P.classify(many) { _ in .missing }.missing.count == P.maxAsked, "RG-169 : réponse bornée")
+
+    // iPhone : fusion de la réponse.
+    var stored = P.merge([:], device: device, asked: [a, b, c], trashed: [b], missing: [c])
+    require(P.state(stored, device: device, notebook: a) == .present && P.state(stored, device: device, notebook: b) == .trashed
+            && P.state(stored, device: device, notebook: c) == .missing, "RG-169 : états mémorisés")
+    require(P.state(stored, device: UUID(), notebook: b) == .present, "RG-169 : état propre à chaque iPad")
+    require(P.merge(stored, device: device, asked: [a, b, c], trashed: nil, missing: nil) == stored,
+            "RG-169 : un ancien iPad (sans réponse) ne change rien")
+    require(P.merge(stored, device: device, asked: [a], trashed: [b], missing: []) == stored,
+            "RG-169 : réponse sur un carnet non demandé ignorée")
+    require(P.merge(stored, device: device, asked: [b], trashed: [b], missing: [b]) == stored,
+            "RG-169 : carnet dans les deux listes ignoré")
+    stored = P.merge(stored, device: device, asked: [b], trashed: [], missing: [])
+    require(P.state(stored, device: device, notebook: b) == .present && P.state(stored, device: device, notebook: c) == .missing,
+            "RG-169 : carnet restauré → normal ; les autres gardent leur état")
+    let pruned = P.prune(stored, keeping: [])
+    require(pruned.isEmpty && P.prune(stored, keeping: [P.key(device: device, notebook: c)]).count == 1,
+            "RG-169 : un état ne survit pas à sa file")
+
+    // Export « Garder dans Fichiers » : extension, nom de dossier, nom de fichier.
+    require(P.fileExtension(for: Data([0xFF, 0xD8, 0xFF, 0xE0])) == "jpg"
+            && P.fileExtension(for: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0])) == "png"
+            && P.fileExtension(for: Data([0, 0, 0, 0x18] + Array("ftypheic".utf8))) == "heic"
+            && P.fileExtension(for: Data()) == "jpg", "RG-169 : extension d'après le contenu")
+    require(P.folderName("Bio/Chimie: TD 1") == "Bio-Chimie- TD 1" && P.folderName("..caché") == "caché"
+            && P.folderName("   ") == "Carnet" && P.folderName(String(repeating: "x", count: 90)).count == 60,
+            "RG-169 : nom de dossier sûr dans Fichiers")
+    let id = UUID(uuidString: "12345678-0000-0000-0000-000000000000")!
+    let utc = TimeZone(identifier: "UTC")!
+    let name = P.exportName(queueFile: "00001797242400000000-" + id.uuidString + ".photo", id: id,
+                            data: Data([0xFF, 0xD8, 0xFF]), timeZone: utc)
+    require(name == "2026-12-14 10-00-00 12345678.jpg", "RG-169 : nom chronologique lisible (\(name))")
+    require(P.exportName(queueFile: "abc", id: id, data: Data([1]), timeZone: utc) == "Photo 12345678.jpg",
+            "RG-169 : nom de file inattendu → nom simple")
+    print("PASS: RG-169 queued photos for deleted notebooks (states, merge, export names)")
+}
+directCaptureQueueChecks()
+
+// RG-170 : réponses IA en markdown affichées proprement (aucun symbole brut, aucun mot perdu).
+func aiMarkdownChecks() {
+    typealias M = AIMarkdown
+    require(M.patternsCompile, "RG-170 : motifs valides")
+    let sample = """
+    ## Points clés
+    - **Glycolyse** : glucose → pyruvate
+    * deuxième point avec __gras__ et _italique_
+      - sous-point
+    1. Étape un
+    2) Étape deux
+    > Citation importante
+    ---
+    | Enzyme | Rôle |
+    |---|:---:|
+    | Hexokinase | phosphoryle |
+    Texte avec `code` et [lien](https://exemple.fr).
+    ```
+    let x = a * b * c
+    ```
+    """
+    let blocks = M.blocks(sample)
+    require(blocks.first == .heading(level: 2, text: "Points clés"), "RG-170 : titre")
+    require(blocks.contains(.bullet(depth: 0, text: "**Glycolyse** : glucose → pyruvate"))
+            && blocks.contains(.bullet(depth: 1, text: "sous-point")), "RG-170 : puces et sous-puces")
+    require(blocks.contains(.numbered(depth: 0, marker: "1.", text: "Étape un"))
+            && blocks.contains(.numbered(depth: 0, marker: "2)", text: "Étape deux")), "RG-170 : listes numérotées")
+    require(blocks.contains(.quote("Citation importante")) && blocks.contains(.rule), "RG-170 : citation et séparateur")
+    require(blocks.contains(.table([["Enzyme", "Rôle"], ["Hexokinase", "phosphoryle"]])), "RG-170 : tableau sans ligne de séparation")
+    require(blocks.contains(.code(["let x = a * b * c"])), "RG-170 : bloc de code intact")
+
+    let shown = M.inlineMarkdown(sample)
+    require(!shown.contains("##") && !shown.contains("|---") && !shown.contains("```") && !shown.contains("__")
+            && !shown.contains("\n- ") && !shown.contains("> "), "RG-170 : aucun marqueur de bloc affiché (\(shown))")
+    require(shown.hasPrefix("**Points clés**\n• **Glycolyse**") && shown.contains("    • sous-point")
+            && shown.contains("• deuxième point avec **gras** et *italique*"), "RG-170 : titres en gras, puces •")
+    require(shown.contains("**Enzyme  │  Rôle**\nHexokinase  │  phosphoryle"), "RG-170 : tableau lisible")
+    require(shown.contains("`let x = a * b * c`") && shown.contains("lien (https://exemple.fr)"), "RG-170 : code et lien")
+
+    let plain = M.plain(sample)
+    require(!plain.contains("*") || plain.contains("a * b * c"), "RG-170 : texte brut sans gras ni italique")
+    require(plain.contains("Points clés\n• Glycolyse : glucose → pyruvate") && plain.contains("Texte avec code et lien (https://exemple.fr).")
+            && plain.contains("let x = a * b * c") && plain.contains("Enzyme │ Rôle"), "RG-170 : texte brut complet")
+    // Aucun mot perdu : chaque mot du texte source apparaît dans le texte brut.
+    let words = sample.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count > 2 && $0 != "https" }
+    require(words.allSatisfy { plain.contains($0) }, "RG-170 : aucun mot perdu")
+
+    // Pas de faux positifs : multiplications, noms_composés, prix, dièse non suivi d'espace.
+    require(M.plain("a*b*c et snake_case_name") == "a*b*c et snake_case_name", "RG-170 : * et _ internes conservés")
+    require(M.plain("coûte 5$ ou 10$") == "coûte 5$ ou 10$" && M.plain("#include <stdio.h>") == "#include <stdio.h>",
+            "RG-170 : prix et dièse conservés")
+    require(M.plain("Le pH = 7 * 2") == "Le pH = 7 * 2", "RG-170 : étoile isolée conservée")
+
+    // Formules simples lisibles.
+    require(M.plain("$\\frac{1}{2}mv^2$") == "1/2mv²" && M.plain("$H_2O$ et $CO_2$") == "H₂O et CO₂", "RG-170 : fraction, exposant, indice")
+    require(M.plain("\\(\\Delta G \\leq 0\\)") == "Δ G ≤ 0" && M.plain("$$\\sqrt{x+1}$$") == "√(x+1)", "RG-170 : symboles et racine")
+    require(M.plain("$\\text{Na}^{+}$ → $10^{-3}$") == "Na⁺ → 10⁻³", "RG-170 : ions et puissances")
+    require(M.plain("$x^{ab}$") == "x^(ab)", "RG-170 : exposant non convertible gardé lisible")
+
+    // Robustesse : vide, bloc non refermé, échappements.
+    require(M.plain("") == "" && M.inlineMarkdown("") == "", "RG-170 : texte vide")
+    require(M.blocks("```\ncode ouvert") == [.code(["code ouvert"])], "RG-170 : bloc de code non refermé gardé")
+    require(M.plain("\\*pas en italique\\*") == "*pas en italique*", "RG-170 : échappements")
+    require(M.inlineMarkdown("`a`b``").isEmpty == false, "RG-170 : accents graves multiples")
+    require(M.plain("| a<br>b | c |") == "a b │ c", "RG-170 : balise <br> des tableaux")
+    print("PASS: RG-170 AI markdown rendering (blocks, inline, plain text, formulas, no lost words)")
+}
+aiMarkdownChecks()
+
+// RG-171 : ouvrir ou fermer un volet (largeur du carnet modifiée) ne fait ni sauter le zoom ni défiler.
+func panelResizeAnchorChecks() {
+    typealias L = PageLayoutIndex
+    // Ajusté à la largeur → reste ajusté ; zoom personnel → même rapport, borné.
+    require(L.resizedZoom(current: 0.8, oldFit: 0.8, newFit: 1.0, minZoom: 0.22, maxZoom: 5) == 1.0, "RG-171 : ajusté reste ajusté")
+    require(abs(L.resizedZoom(current: 1.6, oldFit: 0.8, newFit: 1.0, minZoom: 0.22, maxZoom: 5) - 2.0) < 1e-9, "RG-171 : zoom relatif gardé")
+    require(L.resizedZoom(current: 4, oldFit: 0.8, newFit: 1.0, minZoom: 0.22, maxZoom: 3) == 3, "RG-171 : zoom borné")
+    require(L.resizedZoom(current: .nan, oldFit: 0.8, newFit: 1.0, minZoom: 0.22, maxZoom: 5) == 1.0
+            && L.resizedZoom(current: 1, oldFit: 0, newFit: 1.0, minZoom: 0.22, maxZoom: 5) == 1.0, "RG-171 : valeurs invalides")
+    // Volet IA fermé : largeur 700 → 1000, zoom 0.8 → 1.0 ; la ligne lue sous la barre (y = 120) ne bouge pas.
+    let old = CGPoint(x: 0, y: 4000), anchorOld = CGPoint(x: 350, y: 120), anchorNew = CGPoint(x: 500, y: 120)
+    let next = L.anchoredOffset(offset: old, oldZoom: 0.8, newZoom: 1.0, oldAnchor: anchorOld, newAnchor: anchorNew)
+    let readBefore = (old.y + 120) / 0.8, readAfter = (next.y + 120) / 1.0
+    require(abs(readBefore - readAfter) < 1e-9, "RG-171 : même point de page sous la barre")
+    require(abs((old.x + 350) / 0.8 - (next.x + 500) / 1.0) < 1e-9, "RG-171 : même point horizontal au centre")
+    let top = L.anchoredOffset(offset: CGPoint(x: 0, y: -120), oldZoom: 0.8, newZoom: 1.0, oldAnchor: anchorOld, newAnchor: anchorNew)
+    require(top.y == -120, "RG-171 : en haut du carnet, on reste en haut")
+    require(L.anchoredOffset(offset: old, oldZoom: 0, newZoom: 1, oldAnchor: anchorOld, newAnchor: anchorNew) == old,
+            "RG-171 : zoom invalide → aucun déplacement")
+    let clamped = L.clampedOffset(CGPoint(x: 900, y: 99_999), content: CGSize(width: 1000, height: 8000),
+                                  viewport: CGSize(width: 1000, height: 700), insetTop: 120, insetLeft: 0, insetBottom: 90, insetRight: 0)
+    require(clamped.y == 8000 - 700 + 90 && clamped.x == 0, "RG-171 : borné à la fin du carnet")
+    require(L.clampedOffset(CGPoint(x: CGFloat.nan, y: -500), content: CGSize(width: 500, height: 300), viewport: CGSize(width: 1000, height: 700),
+                            insetTop: 120, insetLeft: 250, insetBottom: 90, insetRight: 250) == CGPoint(x: -250, y: -120),
+            "RG-171 : petit contenu → position de départ")
+    print("PASS: RG-171 panel open/close keeps zoom ratio and reading position")
+}
+panelResizeAnchorChecks()
+
+// RG-173 : zones de texte (notes de l'IA comprises) : A− / A+, coins qui agrandissent le texte,
+// et une zone déposée près du bas reste dans la page.
+func textBoxSizingChecks() {
+    typealias S = TextBoxSizing
+    require(S.clamped(3) == 6 && S.clamped(200) == 72 && S.clamped(12.26) == 12.5, "RG-173 : taille bornée, au demi-point")
+    require(S.clamped(CGFloat.nan) == 12 && S.clamped(CGFloat.infinity) == 12, "RG-173 : taille invalide → 12 pt")
+    require(S.stepped(12, up: true) == 14 && S.stepped(12, up: false) == 11, "RG-173 : pas de 2 au-dessus, 1 en dessous de 12")
+    require(S.stepped(11.5, up: true) == 12 && S.stepped(13, up: false) == 12 && S.stepped(14, up: false) == 12,
+            "RG-173 : retour exact sur 12 pt")
+    require(S.stepped(6, up: false) == 6 && S.stepped(72, up: true) == 72, "RG-173 : bornes respectées")
+    // Aller-retour : une suite de A+ puis autant de A− revient à la taille de départ (ou à la borne).
+    for start in [CGFloat(6), 8, 9.5, 12, 15, 30] {
+        var v = start
+        var ups = 0
+        while ups < 5, S.stepped(v, up: true) != v { v = S.stepped(v, up: true); ups += 1 }
+        for _ in 0..<ups { v = S.stepped(v, up: false) }
+        require(abs(v - S.clamped(start).rounded(.down)) <= 1, "RG-173 : aller-retour A+ / A− depuis \(start)")
+    }
+    var v: CGFloat = 6
+    var seen: [CGFloat] = [v]
+    for _ in 0..<60 { v = S.stepped(v, up: true); seen.append(v) }
+    require(zip(seen, seen.dropFirst()).allSatisfy { $0 <= $1 } && seen.last == 72, "RG-173 : A+ monotone jusqu'à 72 pt")
+    // Coins : rapport identique (à 1 % près) ; côté tiré ou simple déplacement : pas de changement de taille.
+    require(S.isProportional(sx: 1.5, sy: 1.5) && S.isProportional(sx: 0.5, sy: 0.502), "RG-173 : coin = proportionnel")
+    require(!S.isProportional(sx: 1.5, sy: 1) && !S.isProportional(sx: 1, sy: 1) && !S.isProportional(sx: CGFloat.nan, sy: 1)
+            && !S.isProportional(sx: 0, sy: 0), "RG-173 : côté, déplacement ou valeur invalide ≠ coin")
+    require(S.scaled(12, by: 1.5) == 18 && S.scaled(12, by: 0.1) == 6 && S.scaled(12, by: 10) == 72 && S.scaled(12, by: -1) == 12,
+            "RG-173 : texte agrandi par le coin, borné")
+    // Zone de notes (haut 700, 300 de haut) sur une page de 842 : la zone remonte juste assez (marge 20).
+    let d = PageContainment.translation(for: CGRect(x: 40, y: 700, width: 300, height: 300),
+                                        in: CGSize(width: 595, height: 842), inset: 20)
+    require(d.x == 0 && d.y == 842 - 20 - 300 - 700, "RG-173 : remontée minimale pour garder la taille choisie")
+    let none = PageContainment.translation(for: CGRect(x: 40, y: 500, width: 300, height: 300),
+                                           in: CGSize(width: 595, height: 842), inset: 20)
+    require(none == .zero, "RG-173 : zone déjà dans la page → reste où on l'a lâchée")
+    print("PASS: RG-173 text box sizing (A−/A+, corners, placement)")
+}
+textBoxSizingChecks()

@@ -38,6 +38,7 @@ extension NotebookCanvas.Coordinator {
         // Aucun aperçu du stylo précédent ne doit survivre au changement d'outil.
         if !cell.capture.drawing.strokes.isEmpty { cell.capture.drawing = PKDrawing() }
         cell.markerSource.setPreviewInk(nil)
+        hoverAwaitingFreshSample = true
         erasing = .init(page: page, original: original, working: original, partial: partial, width: width, points: [p])
         if cell.markerSource.experimentalMetal, !partial {
             erasing?.objectIndex = InkEraser.ObjectIndex(original)

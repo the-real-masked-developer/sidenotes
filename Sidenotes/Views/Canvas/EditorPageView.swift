@@ -147,7 +147,8 @@ struct EditorPageView: View {
                                onFinish: { model.finishBox($0, on: pageID) },
                                onDelete: { model.deleteBox($0, on: pageID) },
                                onCommit: {
-                                   if let id = model.selectedBoxID(on: pageID) { model.fitIntoPage(pageID, only: [id]) }
+                                   // RG-173 : déplacée ou élargie à la main, la zone reste où on la pose.
+                                   if let id = model.selectedBoxID(on: pageID) { model.fitIntoPage(pageID, only: [id], keepFontSize: false) }
                                    model.commit()
                                },
                                onDragging: { model.setObjectDrag($0) },

@@ -254,6 +254,11 @@ struct PagesSidebar: View {
 
     private func cell(index: Int, id: UUID) -> some View {
         let isOn = selected.contains(id)
+        // RG-164 : page affichée = encre ; page cochée = bleu de sélection,
+        // prioritaire quand la page affichée est aussi cochée.
+        let current = index == model.currentPage
+        let frameColor: Color = isOn ? Theme.selection : (current ? Theme.ink : Color.gray.opacity(0.3))
+        let frameWidth: CGFloat = isOn ? 3 : (current ? 2.5 : 0.5)
         let slide = model.slide(id)
         let landscape = slide?.isLandscape ?? false
         let marked = slide?.bookmarked == true
@@ -261,13 +266,12 @@ struct PagesSidebar: View {
             PageThumb(model: model, pageID: id)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Page \(index + 1)")
+                .accessibilityValue(isOn ? "Sélectionnée" : (current ? "Page affichée" : ""))
                 .accessibilityIdentifier("pages.thumbnail.\(id.uuidString)")
                 .aspectRatio(landscape ? PageMetrics.minHeight / PageMetrics.width : PageMetrics.width / PageMetrics.minHeight,
                              contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
-                .overlay(RoundedRectangle(cornerRadius: 5)
-                    .stroke(index == model.currentPage || isOn ? Theme.ink : Color.gray.opacity(0.3),
-                            lineWidth: index == model.currentPage || isOn ? 2.5 : 0.5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(frameColor, lineWidth: frameWidth))
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
                 .overlay(alignment: .topTrailing) {
                     // Ruban marque-page : un toucher pour marquer / démarquer.
@@ -282,7 +286,7 @@ struct PagesSidebar: View {
                 .overlay(alignment: .topLeading) {
                     if selecting {
                         Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 20)).foregroundStyle(isOn ? Theme.ink : Color.gray)
+                            .font(.system(size: 20)).foregroundStyle(isOn ? Theme.selection : Color.gray)
                             .background(Circle().fill(.white).padding(2)).padding(5)
                     }
                 }
@@ -302,7 +306,10 @@ struct PagesSidebar: View {
                         .preference(key: SweepFramesKey.self, value: [id: g.frame(in: .global)])
                 })
                 // Maintenir puis glisser : réorganiser (un trait montre où la page sera déposée).
-                .gesture(reorderGesture(id), including: .all)
+                // RG-172 : geste simultané (comme la bibliothèque) : un glissé qui part d'un
+                // aperçu fait défiler le volet ; le défilement n'est coupé qu'une fois la page
+                // soulevée (`scrollDisabled(dragID != nil)`).
+                .simultaneousGesture(reorderGesture(id), including: .all)
             // Numéro et options de la page.
             Menu { pageMenu(id: id, landscape: landscape) } label: {
                 HStack(spacing: 3) {
@@ -312,6 +319,7 @@ struct PagesSidebar: View {
                 .padding(.horizontal, 8).frame(height: 22)
                 .background(Theme.card, in: Capsule())
             }
+            .menuOrder(.fixed)
             .accessibilityLabel("Page \(index + 1), options")
         }
         .offset(neighborOffset(id))
@@ -369,8 +377,14 @@ struct PagesSidebar: View {
                         Button(p.label, systemImage: p.icon) { for id in orderedSelection { model.setPaper(p, for: id) } }
                     }
                 }
-                Button("Supprimer", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                // RG-165 : action destructive isolée, tout en bas du menu.
+                Section {
+                    Button("Supprimer", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                }
             } label: { action("ellipsis.circle", "Plus") }
+            // Ouvert depuis le bas de l'écran, iOS inverse sinon l'ordre :
+            // « Supprimer » apparaîtrait en premier.
+            .menuOrder(.fixed)
         }
         .disabled(selected.isEmpty)
         .padding(.horizontal, 8).padding(.vertical, 8)

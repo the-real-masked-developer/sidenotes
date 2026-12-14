@@ -135,7 +135,8 @@ private struct ResultCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             if !result.text.isEmpty {
-                Text(result.text).font(.callout).textSelection(.enabled)
+                // RG-170 : markdown de la réponse mis en forme (titres, puces, gras…).
+                Text(TextBoxText.rich(result.text)).font(.callout).textSelection(.enabled)
             }
             if result.isLoading {
                 HStack(spacing: 8) {

@@ -9,7 +9,9 @@ extension EditorScreen {
     @ViewBuilder
     var bottomOverlay: some View {
         if model.tool == .text, let box = model.selectedBoxBinding {
-            TextBoxStyleBar(box: box, onCommit: { model.commit() }, onDelete: { model.deleteSelectedBox() })
+            TextBoxStyleBar(box: box, onCommit: { model.commit() }, onDelete: { model.deleteSelectedBox() },
+                            shownSize: model.editedBoxShownFontSize,
+                            onStep: { model.stepEditedBoxFont(up: $0) })
                 .padding(.bottom, 12)
         } else if !model.pageIDs.isEmpty {
             Button { withAnimation(Motion.snappy) { showPages = true } } label: {

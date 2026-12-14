@@ -63,31 +63,70 @@ extension FolderContentView {
         withAnimation(Motion.snappy) { selecting = false; selectedDocs = []; selectedFolders = [] }
     }
 
-    var selectionBar: some View {
+    /// RG-167 : barre de sélection centrée, de lecture gauche → droite :
+    /// nombre, Tout, Déplacer, Options (un seul dossier), Supprimer, puis
+    /// Terminer. Libellés sous les icônes, icônes seules si la place manque.
+    func selectionBar(compact: Bool) -> some View {
         let count = selectedDocs.count + selectedFolders.count
-        return HStack(spacing: 6) {
-            Button("Annuler") { endSelection() }
-                .padding(.horizontal, 12)
-            Divider().frame(height: 24)
-            Button("Tout") {
+        let single = selectedDocs.isEmpty && selectedFolders.count == 1
+            ? selectedFolders.first.flatMap { store.folder(id: $0) } : nil
+        return HStack(spacing: compact ? 2 : 4) {
+            Text(compact ? "\(count)" : "\(count) sélectionné\(count > 1 ? "s" : "")")
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .padding(.horizontal, compact ? 8 : 12)
+                .accessibilityLabel("\(count) sélectionné\(count > 1 ? "s" : "")")
+            Divider().frame(height: 28)
+            Button {
                 withAnimation(Motion.snappy) {
                     selectedDocs = Set(docs.map(\.id)); selectedFolders = Set(subfolders.map(\.id))
                 }
+            } label: { selectionAction("Tout", icon: "checklist", compact: compact) }
+            .accessibilityLabel("Tout")
+            Button { movingSelection = true } label: { selectionAction("Déplacer", icon: "folder", compact: compact) }
+                .disabled(count == 0)
+                .accessibilityLabel("Déplacer")
+            if let single {
+                Menu { folderOptions(single) } label: { selectionAction("Options", icon: "ellipsis.circle", compact: compact) }
+                    .menuOrder(.fixed)
+                    .accessibilityLabel("Options du dossier")
             }
-            .padding(.horizontal, 10)
-            Text("\(count) sélectionné\(count > 1 ? "s" : "")").font(.subheadline.weight(.semibold)).monospacedDigit()
-                .padding(.horizontal, 8)
-            Button { movingSelection = true } label: { Label("Déplacer", systemImage: "folder") }
-                .disabled(count == 0)
-                .padding(.horizontal, 10)
-            Button(role: .destructive) { confirmDeleteSelection = true } label: { Label("Supprimer", systemImage: "trash") }
-                .disabled(count == 0)
-                .padding(.horizontal, 10)
+            Button(role: .destructive) { confirmDeleteSelection = true } label: {
+                selectionAction("Supprimer", icon: "trash", compact: compact)
+            }
+            .foregroundStyle(count == 0 ? Color.secondary : Color.red)
+            .disabled(count == 0)
+            .accessibilityLabel("Supprimer")
+            Divider().frame(height: 28)
+            Button { endSelection() } label: { selectionAction("Terminer", icon: "xmark", compact: compact) }
+                .accessibilityLabel("Terminer la sélection")
         }
-        .font(.subheadline.weight(.semibold))
-        .padding(.vertical, 12).padding(.horizontal, 8)
+        .foregroundStyle(Theme.ink)
+        .padding(.vertical, 6).padding(.horizontal, 6)
         .glassCapsule(interactive: true)
-        .padding(.bottom, 12)
+        .fixedSize()
+    }
+
+    private func selectionAction(_ label: String, icon: String, compact: Bool) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: icon).font(.system(size: 17, weight: .medium))
+            if !compact { Text(label).font(.caption2.weight(.semibold)).lineLimit(1) }
+        }
+        .frame(minWidth: compact ? 40 : 58, minHeight: 44)
+        .contentShape(Rectangle())
+    }
+
+    /// Options d'un dossier sélectionné seul, même ordre que son menu ⋯,
+    /// sans la suppression (déjà dans la barre).
+    @ViewBuilder
+    private func folderOptions(_ f: LibraryFolder) -> some View {
+        Button(f.favorite == true ? "Retirer des favoris" : "Ajouter aux favoris",
+               systemImage: f.favorite == true ? "heart.slash" : "heart") {
+            store.setFolderFavorite(!(f.favorite ?? false), for: f.id)
+        }
+        Button("Modifier (nom, couleur, icône)", systemImage: "paintbrush") { editingFolder = f; endSelection() }
+        Button("Nouveau sous-dossier", systemImage: "folder.badge.plus") {
+            editingFolder = LibraryFolder(name: "", parentID: f.id); endSelection()
+        }
     }
 
     @ViewBuilder
@@ -103,7 +142,9 @@ extension FolderContentView {
         }
         Button("Modifier (nom, couleur, icône)", systemImage: "paintbrush") { editingFolder = f }
         Button("Déplacer…", systemImage: "folder") { moving = MoveItem(id: f.id, kind: .folder) }
-        Button("Supprimer le dossier", systemImage: "trash", role: .destructive) { deleteFolderID = f.id }
+        Section {
+            Button("Supprimer le dossier", systemImage: "trash", role: .destructive) { deleteFolderID = f.id }
+        }
     }
 
     /// Favoris : carnets et dossiers épinglés en haut de l'accueil.
@@ -158,7 +199,9 @@ extension FolderContentView {
         Button("Renommer", systemImage: "pencil") { renameText = doc.title; renameID = doc.id }
         Button("Personnaliser la couverture…", systemImage: "paintpalette") { coverEditing = CoverEditTarget(id: doc.id) }
         Button("Déplacer…", systemImage: "folder") { moving = MoveItem(id: doc.id, kind: .document) }
-        Button("Mettre à la corbeille", systemImage: "trash", role: .destructive) { deleteDocID = doc.id }
+        Section {
+            Button("Mettre à la corbeille", systemImage: "trash", role: .destructive) { deleteDocID = doc.id }
+        }
     }
 
     var emptyState: some View {

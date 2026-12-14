@@ -1,7 +1,9 @@
 import SwiftUI
 
 extension NotebookEditorModel {
-    var aiPanelVisible: Bool { aiPanelVisibilityOverride ?? hasLectureMode }
+    /// RG-155 : fermé par défaut, y compris au démarrage du mode cours (demande
+    /// utilisateur du 14/12/2026, remplace l'ouverture automatique de RG-137).
+    var aiPanelVisible: Bool { aiPanelVisibilityOverride == true }
 
     func setAIPanelVisible(_ visible: Bool) {
         withAnimation(Motion.snappy) {

@@ -11,7 +11,10 @@ extension NotebookCanvas.Coordinator {
     @objc func pencilHoverChanged(_ recognizer: UIHoverGestureRecognizer) {
         if erasing != nil { return }
         switch recognizer.state {
-        case .began, .changed: refreshHover()
+        case .began, .changed:
+            // Seul un survol reçu hors contact donne la vraie position.
+            if !pencilInContact { hoverAwaitingFreshSample = false }
+            refreshHover()
         default: hideHover()
         }
     }
@@ -23,7 +26,9 @@ extension NotebookCanvas.Coordinator {
             hideHover()
             return
         }
-        guard hoverEnabled, !pencilInContact, drawMode, !toolOptionsOpen, model.selection == nil, model.captionEdit == nil,
+        // RG-161 : une mise à jour de la vue juste après le relevé ne doit
+        // pas réafficher le cercle au point de survol d'avant le contact.
+        guard hoverEnabled, !pencilInContact, !hoverAwaitingFreshSample, drawMode, !toolOptionsOpen, model.selection == nil, model.captionEdit == nil,
               let hover = pencilHover, hover.state == .began || hover.state == .changed,
               let scroll, !scroll.isZooming, !scroll.isDragging, !scroll.isDecelerating,
               gpen.gesture.state != .began, gpen.gesture.state != .changed,

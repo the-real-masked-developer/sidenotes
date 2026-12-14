@@ -69,19 +69,31 @@ extension NotebookEditorModel {
         return p == .keyboard ? .lined : p
     }
 
-    /// Cadre de la prochaine diapo : après la dernière diapo de la dernière page à cadres ; page pleine → nouvelle
-    /// page à cadres juste après. `target` : page visée (photo demandée par le Mac), si c'est une page à cadres.
+    /// Pages vues par le placement des diapos (cadres remplis, réservés ou dans la sélection).
+    private var lectureSlotPages: [LectureGrid.PageSlots] {
+        let template = lectureTemplate
+        return pageIDs.map { page in
+            guard let lt = slide(page)?.lecture else { return LectureGrid.PageSlots(count: nil) }
+            return LectureGrid.PageSlots(count: lt.count, filled: filledSlots(page), current: lt == template)
+        }
+    }
+
+    /// Cadre de la prochaine diapo (RG-157) : à la suite de la dernière diapo du carnet, même si
+    /// des pages à cadres ont été ajoutées plus loin ; page pleine → page à cadres suivante, sinon
+    /// nouvelle page après la dernière page à cadres. `target` : page visée (photo demandée par le Mac).
     func reserveLectureSlot(preferring target: UUID? = nil) -> (page: UUID, slot: Int)? {
         guard let template = lectureTemplate else { return nil }
-        let candidates = [target, pageIDs.last(where: { slide($0)?.lecture != nil })].compactMap { $0 }
-        for page in candidates {
-            if let lt = slide(page)?.lecture, let slot = LectureGrid.nextSlot(filled: filledSlots(page), count: lt.count) {
-                captureState.reserve(page: page, slot: slot)
-                return (page, slot)
-            }
+        let preferred = target.flatMap { indexOfPage($0) }
+        let after: UUID?
+        switch LectureGrid.placement(pages: lectureSlotPages, preferred: preferred) {
+        case .slot(let index, let slot):
+            let page = pageIDs[index]
+            captureState.reserve(page: page, slot: slot)
+            return (page, slot)
+        case .newPage(let index):
+            after = index.map { pageIDs[$0] } ?? pageIDs.last
         }
         saveNow()
-        let after = pageIDs.last(where: { slide($0)?.lecture != nil }) ?? pageIDs.last
         guard let page = store.addLecturePage(to: docID, after: after, template: template, paper: lecturePaper) else { return nil }
         reload()
         captureState.reserve(page: page, slot: 0)
@@ -310,6 +322,42 @@ extension NotebookEditorModel {
         return true
     }
 
+    /// RG-162 : une photo libre (collée, sortie d'un cadre) ou une image,
+    /// lâchée au centre d'un cadre libre, y entre. L'image devient une diapo
+    /// (texte lu) ; son fichier reste disponible pour Annuler.
+    func insertDroppedSelectionIntoFrame() -> Bool {
+        guard let s = selection, s.strokes.isEmpty, s.boxes.isEmpty, s.tables.isEmpty,
+              s.photos.count + s.images.count == 1, let lt = slide(s.pageID)?.lecture else { return false }
+        let filled = filledSlots(s.pageID)
+        if var photo = s.photos.first {
+            let center = CGPoint(x: photo.origin.x + photo.width / 2, y: photo.origin.y + photo.imageHeight / 2)
+            guard photo.slot == nil,
+                  let slot = LectureGrid.centralFreeSlot(at: center, in: lt.frames, filled: filled) else { return false }
+            fitPhoto(&photo, slot: slot, page: s.pageID)
+            var next = s
+            next.photos = [photo]
+            // Même chemin qu'une diapo encadrée lâchée sur sa page.
+            next.lectureSourcePage = s.pageID
+            selection = next
+            finalizeSelection()
+            relayout()
+            toast = "Diapo placée dans le cadre"
+            return true
+        }
+        guard let image = s.images.first, (image.rotation ?? 0) == 0,
+              let slot = LectureGrid.centralFreeSlot(at: image.center, in: lt.frames, filled: filled),
+              convertSelectedImageToSlide(slot: slot) else { return false }
+        toast = "Image placée dans le cadre · lecture du texte"
+        return true
+    }
+
+    /// Cadre visé pendant le glissé d'un objet libre (aperçu de l'insertion).
+    func freeDropFrame(center: CGPoint, on page: UUID) -> CGRect? {
+        guard let frames = slide(page)?.lecture?.frames,
+              let slot = LectureGrid.centralFreeSlot(at: center, in: frames, filled: filledSlots(page)) else { return nil }
+        return frames.slots[slot]
+    }
+
     /// Sélection mixte : garder les photos visibles sans écraser un cadre.
     func snapToSlots(_ photos: inout [SlidePhoto], page: UUID, source: UUID?) {
         guard let lt = slide(page)?.lecture else {
@@ -357,9 +405,9 @@ extension NotebookEditorModel {
     /// « Commencer le cours » : une page à cadres prête (cadres vides, « Diapo suivante »), affichée.
     func prepareLecturePage() {
         guard let template = lectureTemplate else { return }
-        if let last = pageIDs.last(where: { slide($0)?.lecture != nil }), slide(last)?.lecture == template,
-           LectureGrid.nextSlot(filled: filledSlots(last), count: template.count) != nil {
-            if let i = indexOfPage(last) { scrollTo(i) }
+        // RG-157 : la page affichée est celle où ira la prochaine diapo.
+        if case .slot(let index, _) = LectureGrid.placement(pages: lectureSlotPages) {
+            scrollTo(index)
             return
         }
         saveNow()

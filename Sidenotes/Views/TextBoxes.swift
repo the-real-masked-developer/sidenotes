@@ -190,7 +190,9 @@ private struct EditableTextBox: View {
                                 if moveStart == nil { moveStart = s; onDragging(true) }
                                 var moved = box
                                 moved.center = CGPoint(x: s.x + v.translation.width, y: s.y + v.translation.height)
-                                let frame = NotebookEditorModel.unfittedBoxFrame(moved).rotatedBounds(moved.rotation)
+                                // RG-173 : cadre tel qu'affiché ; une zone ajustée descend en réduisant sa police
+                                // au lieu de rebondir vers le haut.
+                                let frame = NotebookEditorModel.frame(of: moved, pageHeight: pageHeight).rotatedBounds(moved.rotation)
                                 let d = PageContainment.translation(for: frame, in: CGSize(width: pageWidth, height: pageHeight),
                                                                     inset: PageMetrics.margin / 2)
                                 moved.center.x += d.x; moved.center.y += d.y
@@ -433,10 +435,14 @@ private struct LectureNoteStaticText: View {
     }
 }
 
-/// Texte d'une zone (gras en **…** pour les zones de l'IA).
+/// Texte écrit par l'IA (zones, volet IA, discussion) : RG-170, le markdown complet
+/// (titres, puces, tableaux, code, formules simples) est mis en forme au lieu
+/// d'afficher ses symboles ; le texte enregistré reste inchangé.
 enum TextBoxText {
     static func rich(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        (try? AttributedString(markdown: AIMarkdown.inlineMarkdown(s),
+                               options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(AIMarkdown.plain(s))
     }
 }
 
@@ -488,6 +494,10 @@ struct TextBoxStyleBar: View {
     @Binding var box: TextBox
     let onCommit: () -> Void
     let onDelete: () -> Void
+    /// Taille affichée (une zone ajustée près du bas de la page peut être plus petite que sa taille voulue).
+    var shownSize: CGFloat?
+    /// RG-173 : A− / A+ gérés par le modèle (la zone remonte si la taille choisie ne tient pas).
+    var onStep: ((Bool) -> Void)?
     @State private var showFonts = false
 
     var body: some View {
@@ -520,15 +530,25 @@ struct TextBoxStyleBar: View {
                 .padding(.horizontal, 4)
             }
             Divider().frame(height: 26)
-            Button { box.fontSize = max(8, box.fontSize - 2); onCommit() } label: { Image(systemName: "textformat.size.smaller") }
-            Text("\(Int(box.fontSize))").font(.footnote.monospacedDigit()).frame(width: 24)
-            Button { box.fontSize = min(48, box.fontSize + 2); onCommit() } label: { Image(systemName: "textformat.size.larger") }
+            Button {
+                if let onStep { onStep(false) } else { box.fontSize = max(8, box.fontSize - 2); onCommit() }
+            } label: { Image(systemName: "textformat.size.smaller") }
+            .accessibilityLabel("Texte plus petit")
+            Text(TextBoxStyleBar.sizeLabel(shownSize ?? box.fontSize)).font(.footnote.monospacedDigit()).frame(minWidth: 24)
+            Button {
+                if let onStep { onStep(true) } else { box.fontSize = min(48, box.fontSize + 2); onCommit() }
+            } label: { Image(systemName: "textformat.size.larger") }
+            .accessibilityLabel("Texte plus grand")
             Button(role: .destructive) { onDelete() } label: { Image(systemName: "trash") }
         }
         .font(.system(size: 17, weight: .semibold))
         .padding(.horizontal, 14).padding(.vertical, 10)
         .glassCapsule()
         .padding(.horizontal, 12)
+    }
+
+    static func sizeLabel(_ size: CGFloat) -> String {
+        size.rounded() == size ? "\(Int(size))" : String(format: "%.1f", size)
     }
 }
 

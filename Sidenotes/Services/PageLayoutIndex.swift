@@ -78,3 +78,38 @@ extension PageLayoutIndex {
                        y: (offset.y + (top + viewport.height) / 2) / z)
     }
 }
+
+/// RG-171 : la largeur du carnet change (volet IA ou des pages ouvert/fermé, rotation) :
+/// ni saut de zoom, ni défilement. Le zoom garde le même rapport à la largeur ajustée et
+/// le point de page lu juste sous la barre du haut reste au même endroit de l'écran.
+extension PageLayoutIndex {
+    static func resizedZoom(current: CGFloat, oldFit: CGFloat, newFit: CGFloat,
+                            minZoom: CGFloat, maxZoom: CGFloat) -> CGFloat {
+        guard current.isFinite, current > 0, oldFit.isFinite, oldFit > 0, newFit.isFinite, newFit > 0 else { return newFit }
+        let ratio = current / oldFit
+        // Ajusté à la largeur (à 1 % près) : reste exactement ajusté.
+        if abs(ratio - 1) < 0.01 { return newFit }
+        let lower = minZoom.isFinite && minZoom > 0 ? minZoom : newFit
+        let upper = maxZoom.isFinite && maxZoom >= lower ? maxZoom : newFit
+        return min(max(newFit * ratio, lower), upper)
+    }
+
+    /// Décalage qui garde sous `newAnchor` (point de l'écran) le point de page qui était sous `oldAnchor`.
+    static func anchoredOffset(offset: CGPoint, oldZoom: CGFloat, newZoom: CGFloat,
+                               oldAnchor: CGPoint, newAnchor: CGPoint) -> CGPoint {
+        let values = [offset.x, offset.y, oldZoom, newZoom, oldAnchor.x, oldAnchor.y, newAnchor.x, newAnchor.y]
+        guard values.allSatisfy({ $0.isFinite }), oldZoom > 0, newZoom > 0 else { return offset }
+        let x = (offset.x + oldAnchor.x) / oldZoom, y = (offset.y + oldAnchor.y) / oldZoom
+        return CGPoint(x: x * newZoom - newAnchor.x, y: y * newZoom - newAnchor.y)
+    }
+
+    /// Décalage borné aux limites du défilement (contenu plus petit que la vue : position de départ).
+    static func clampedOffset(_ offset: CGPoint, content: CGSize, viewport: CGSize,
+                              insetTop: CGFloat, insetLeft: CGFloat, insetBottom: CGFloat, insetRight: CGFloat) -> CGPoint {
+        let maxX = max(content.width - viewport.width + insetRight, -insetLeft)
+        let maxY = max(content.height - viewport.height + insetBottom, -insetTop)
+        let x = offset.x.isFinite ? min(max(offset.x, -insetLeft), maxX) : -insetLeft
+        let y = offset.y.isFinite ? min(max(offset.y, -insetTop), maxY) : -insetTop
+        return CGPoint(x: x, y: y)
+    }
+}

@@ -15,6 +15,7 @@ extension NotebookCanvas.Coordinator {
         // en cours, et le trait disparaît) : chaque réglage n'est écrit que s'il change.
         // Sécurité : sans objet tenu, le défilement est toujours actif.
         if !model.objectDragging && !scroll.panGestureRecognizer.isEnabled { scroll.panGestureRecognizer.isEnabled = true }
+        if !model.objectDragging, scroll.pinchGestureRecognizer?.isEnabled == false { scroll.pinchGestureRecognizer?.isEnabled = true }
         let gpOn = isLive && (model.selection == nil || model.objectMode) && model.captionEdit == nil
         if gpen.gesture.isEnabled != gpOn { gpen.gesture.isEnabled = gpOn }
         if gpOn, model.tool == .pen, let type = model.engineInk?.type {

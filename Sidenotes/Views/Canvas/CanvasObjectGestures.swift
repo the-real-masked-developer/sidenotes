@@ -6,6 +6,7 @@ extension NotebookCanvas.Coordinator {
 
     /// Actif quand le doigt n'écrit pas (stylo au Pencil) et en mode Naviguer.
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+        if g === objectScrollPan { return model.objectDragging }
         if g === pagePress {
             // Ne pas voler les appuis longs de sélection de texte ou les objets.
             guard !blocksInk, !toolOptionsOpen, model.selection == nil, model.captionEdit == nil,
@@ -24,7 +25,7 @@ extension NotebookCanvas.Coordinator {
             return false
         }
         guard g === fingerTap else { return true }
-        return toolOptionsOpen || (model.selection != nil && model.objectMode)
+        return toolOptionsOpen || pagesPanelOpen || (model.selection != nil && model.objectMode)
             || ((drawMode && !model.fingerDrawing) || model.tool == .hand)
             || (model.tool == .text && model.currentIsKeyboard)
             // Navigation depuis une carte IA : un toucher simple peut enlever le
@@ -36,6 +37,7 @@ extension NotebookCanvas.Coordinator {
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         g === fingerTap || g === pagePress && other === gpen.gesture
+            || g === objectScrollPan || other === objectScrollPan
             || g === pencilHover || other === pencilHover
             || g === eraserGesture || other === eraserGesture
             || g is PencilSeenGesture
@@ -43,6 +45,9 @@ extension NotebookCanvas.Coordinator {
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // Seul un doigt posé PENDANT le maintien fait défiler ; jamais celui
+        // qui tient l'objet (posé avant le début du glissé).
+        if g === objectScrollPan { return model.objectDragging }
         if g === fingerTap {
             fingerTapOwnedBySelectionLayer = cells.values.contains { cell in
                 guard cell.chromeHost.view.isUserInteractionEnabled, let view = touch.view else { return false }
@@ -50,6 +55,8 @@ extension NotebookCanvas.Coordinator {
             }
         }
         if g === pagePress {
+            // Un second doigt pendant le maintien ne doit pas annuler l'appui long.
+            if directMediaPress != nil { return false }
             var view = touch.view
             while let v = view {
                 if v is UITextView || v is UITextField || v is UIControl { return false }
@@ -67,17 +74,12 @@ extension NotebookCanvas.Coordinator {
                 if let cell = cells[drag.page] {
                     let p = g.location(in: cell)
                     model.updateDirectMediaDrag(dx: (p.x - drag.start.x) / zoom, dy: (p.y - drag.start.y) / zoom)
-                    if g.state == .ended {
-                        directMediaPress = nil
-                        model.finishDirectMediaDrag(cancelled: false)
-                    }
+                    if g.state == .ended { endDirectMediaPress(cancelled: false) }
                 } else {
-                    directMediaPress = nil
-                    model.finishDirectMediaDrag(cancelled: true)
+                    endDirectMediaPress(cancelled: true)
                 }
             case .cancelled, .failed:
-                directMediaPress = nil
-                model.finishDirectMediaDrag(cancelled: true)
+                endDirectMediaPress(cancelled: true)
             default: break
             }
             return
@@ -90,6 +92,9 @@ extension NotebookCanvas.Coordinator {
             let point = CGPoint(x: p.x / zoom, y: p.y / zoom)
             if model.beginDirectMediaDrag(at: point, on: id) {
                 directMediaPress = (id, p)
+                // L'objet tenu reste visible au-dessus des autres pages
+                // si un second doigt fait défiler le carnet (RG-163).
+                cell.layer.zPosition = 1
                 return
             }
             let session = UUID()
@@ -101,6 +106,33 @@ extension NotebookCanvas.Coordinator {
             }
             pageMenu?.presentEditMenu(with: UIEditMenuConfiguration(identifier: session, sourcePoint: g.location(in: scroll)))
             return
+        }
+    }
+
+    private func endDirectMediaPress(cancelled: Bool) {
+        if let drag = directMediaPress { cells[drag.page]?.layer.zPosition = 0 }
+        directMediaPress = nil
+        model.finishDirectMediaDrag(cancelled: cancelled)
+    }
+
+    /// RG-163 : objet tenu d'un doigt (diapo, image) ; un second doigt fait
+    /// défiler le carnet. L'objet suit le premier doigt, y compris vers une
+    /// autre page ; le lâcher choisit la page et le cadre comme d'habitude.
+    @objc func objectScrollPan(_ g: UIPanGestureRecognizer) {
+        guard let scroll, model.objectDragging, g.state == .changed else { return }
+        let t = g.translation(in: nil)
+        g.setTranslation(.zero, in: nil)
+        let inset = scroll.adjustedContentInset
+        let maxX = max(-inset.left, scroll.contentSize.width - scroll.bounds.width + inset.right)
+        let maxY = max(-inset.top, scroll.contentSize.height - scroll.bounds.height + inset.bottom)
+        let next = CGPoint(x: min(max(scroll.contentOffset.x - t.x, -inset.left), maxX),
+                           y: min(max(scroll.contentOffset.y - t.y, -inset.top), maxY))
+        guard next.x.isFinite, next.y.isFinite, next != scroll.contentOffset else { return }
+        scroll.contentOffset = next
+        // Le doigt qui tient l'objet n'a pas bougé : l'objet suit l'écran.
+        if let drag = directMediaPress, let press = pagePress, let cell = cells[drag.page] {
+            let p = press.location(in: cell)
+            model.updateDirectMediaDrag(dx: (p.x - drag.start.x) / zoom, dy: (p.y - drag.start.y) / zoom)
         }
     }
 
@@ -209,6 +241,13 @@ extension NotebookCanvas.Coordinator {
         if toolOptionsOpen {
             toolOptionsOpen = false
             onDismissToolOptions?()
+            return
+        }
+        // RG-156 : un toucher simple hors du volet des pages le ferme, sans autre
+        // effet (un défilement ou un pincement ne déclenche pas ce tap).
+        if pagesPanelOpen {
+            pagesPanelOpen = false
+            onDismissPagesPanel?()
             return
         }
         // Un seul propriétaire du tap : le calque de sélection traite ses

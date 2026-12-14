@@ -8,6 +8,7 @@ extension NotebookCanvas.Coordinator {
 
     func pencilDetected() {
         pencilInContact = true
+        hoverAwaitingFreshSample = true
         if erasing == nil { hideHover() }
         if !model.pencilSeen { model.pencilSeen = true }
         // Les outils natifs ne passent pas par prepareInkContact.

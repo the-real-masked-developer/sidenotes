@@ -147,6 +147,32 @@ final class EditorSelectionController {
         return CGRect(x: box.center.x - box.width / 2 - 6, y: box.center.y - h / 2, width: box.width + 12, height: h)
     }
 
+    /// Taille de police réellement affichée (une zone ajustée près du bas de la page la réduit).
+    static func shownFontSize(_ box: TextBox, pageHeight: CGFloat) -> CGFloat {
+        box.lectureNoteLayout == nil ? box.fitted(pageHeight: pageHeight).fontSize : box.fontSize
+    }
+
+    /// RG-173 : nouvelle taille de texte d'une zone. Le haut reste en place ; si la zone dépasserait
+    /// le bas de la page à cette taille, elle remonte (la taille choisie est respectée).
+    static func resized(_ box: TextBox, fontSize: CGFloat, pageWidth: CGFloat, pageHeight: CGFloat,
+                        displayHeight: CGFloat) -> TextBox {
+        var c = box
+        c.fontSize = TextBoxSizing.clamped(fontSize)
+        guard box.lectureNoteLayout == nil else { return c }     // bloc de cours : cadre fixe
+        let f = frame(of: box, pageHeight: pageHeight)
+        place(&c, top: f.minY, midX: f.midX)
+        let wanted = unfittedBoxFrame(c).rotatedBounds(c.rotation)
+        let m = PageMetrics.margin / 2
+        let d = PageContainment.translation(for: wanted, in: CGSize(width: pageWidth, height: max(pageHeight, displayHeight)), inset: m)
+        // Une zone ajustée réduit sa police sous `pageHeight - margin` : remonter jusque-là pour garder la taille choisie.
+        let bottom = (c.autoFit == true) ? pageHeight - PageMetrics.margin - 0.5 : max(pageHeight, displayHeight) - m
+        var dy = d.y
+        if wanted.maxY + dy > bottom { dy = max(m - wanted.minY, bottom - wanted.maxY) }
+        c.center.x += d.x
+        c.center.y += dy
+        return c
+    }
+
     /// Cadre avant ajustement à la page : préserve la taille de police voulue lors du déplacement.
     static func unfittedBoxFrame(_ b: TextBox) -> CGRect {
         if let layout = b.lectureNoteLayout { return layout.bounds }
@@ -193,10 +219,26 @@ final class EditorSelectionController {
             return PKStroke(ink: stroke.ink, path: PKStrokePath(controlPoints: pts, creationDate: stroke.path.creationDate),
                             transform: .identity, mask: nil)
         }
+        let proportional = TextBoxSizing.isProportional(sx: sx, sy: sy)
         sel.boxes = sel.boxes.map { b in
             guard !moveOnly else { var c = b; c.center = map(b.center); return c }
-            // La police garde sa taille : la zone change de largeur / hauteur et le texte se réorganise.
             let f = Self.frame(of: b, pageHeight: pageHeight)
+            if proportional {
+                // RG-173 : coin tiré = tout grandit, texte compris (comme l'aperçu pendant le geste).
+                // Base : la taille affichée (une zone ajustée près du bas a pu réduire sa police).
+                let shown = Self.shownFontSize(b, pageHeight: pageHeight)
+                let topLeft = map(CGPoint(x: f.minX, y: f.minY))
+                var c = b
+                c.fontSize = TextBoxSizing.scaled(shown, by: sx)
+                c.width = max(40, b.width * sx)
+                if let bh = b.boxHeight {
+                    let h = bh * sy
+                    c.boxHeight = h > Self.textHeight(of: c) + 1 ? h : nil
+                }
+                Self.place(&c, top: topLeft.y, midX: topLeft.x + (c.width + 12) / 2)
+                return c
+            }
+            // Côté tiré : la police garde sa taille, la zone change de largeur / hauteur et le texte se réorganise.
             let topLeft = map(CGPoint(x: f.minX, y: f.minY))
             var c = b
             c.width = max(40, f.width * sx - 12)

@@ -573,8 +573,9 @@ extension CameraCapturePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
                 let point = projection.point(u: 0.025 + 0.95 * (CGFloat(x) + 0.5) / CGFloat(gw), v: v)
                 guard point.x.isFinite, point.y.isFinite else { return nil }
                 let upright = CourseSensorPolicy.uprightPoint(x: Double(point.x), y: Double(point.y), turns: mapping)
-                let sx = min(mw - 1, max(0, Int(upright.x * Double(mw))))
-                let sy = min(mh - 1, max(0, Int(upright.y * Double(mh))))
+                // RG-159 : bornage avant conversion (un point hors image ne fait jamais planter).
+                let sx = PixelIndex.clamped(upright.x * Double(mw), count: mw)
+                let sy = PixelIndex.clamped(upright.y * Double(mh), count: mh)
                 raw[y * gw + x] = p[sy * row + sx] >= 100 ? 1 : 0
             }
         }
@@ -613,15 +614,15 @@ extension CameraCapturePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
                     for sx in 0..<samples {
                         let u = 0.025 + 0.95 * (CGFloat(i) + (CGFloat(sx) + 0.5) / CGFloat(samples)) / CGFloat(gx)
                         let point = projection.point(u: u, v: v)
-                        let x = min(w - 1, max(0, Int(point.x * CGFloat(w))))
-                        let y = min(h - 1, max(0, Int(point.y * CGFloat(h))))
+                        let x = PixelIndex.clamped(Double(point.x) * Double(w), count: w)
+                        let y = PixelIndex.clamped(Double(point.y) * Double(h), count: h)
                         let luminance = Int(px[y * row + x])
                         sum += luminance
                         if sy < 2 { if sx < 2 { d00 += luminance } else { d01 += luminance } }
                         else { if sx < 2 { d10 += luminance } else { d11 += luminance } }
                         if color, let uv {
-                            let cx = min(uw - 1, max(0, Int(point.x * CGFloat(uw))))
-                            let cy = min(uh - 1, max(0, Int(point.y * CGFloat(uh))))
+                            let cx = PixelIndex.clamped(Double(point.x) * Double(uw), count: uw)
+                            let cy = PixelIndex.clamped(Double(point.y) * Double(uh), count: uh)
                             cb += Int(uv[cy * ur + cx * 2]); cr += Int(uv[cy * ur + cx * 2 + 1])
                         }
                     }

@@ -47,6 +47,12 @@ final class PhotoMode {
 
 /// Reçoit l'action rapide de l'icône (appui long sur Sidenotes › Mode photo), au lancement ou app ouverte.
 final class SidenotesAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        CrashDiagnostics.shared.start()     // RG-159 : rapports de plantage d'iOS, gardés en local
+        return true
+    }
+
     func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         if let item = options.shortcutItem {

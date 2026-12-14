@@ -15,6 +15,8 @@ enum Theme {
     /// Barres flottantes : gris chaud, uni et doux (pas de flou).
     static let floating = Color(hex: "#F1EFEA")
     static let floatingBorder = Color(hex: "#DCD8CF")
+    /// Pages cochées (sélection multiple) : distinct de l'encre, qui marque la page affichée (RG-164).
+    static let selection = Color(hex: "#2F7CF6")
 }
 
 extension View {

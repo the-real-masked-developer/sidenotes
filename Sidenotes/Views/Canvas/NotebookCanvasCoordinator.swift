@@ -28,11 +28,16 @@ extension NotebookCanvas {
         var lassoOrigin: CGPoint?
         var lassoSelectionTask: Task<Void, Never>?
         var pencilInContact = false
+        /// RG-161 : après un contact, l'ancien point de survol (celui d'avant
+        /// le contact) n'est plus valable. Attendre un nouveau survol.
+        var hoverAwaitingFreshSample = false
         weak var fingerTap: UITapGestureRecognizer?
         // Si le host de sélection reçoit le doigt, SelectionLayer possède ce tap.
         // Le recognizer parent ne doit pas effectuer une seconde transition IA.
         var fingerTapOwnedBySelectionLayer = false
         weak var pagePress: UILongPressGestureRecognizer?
+        /// RG-163 : second doigt qui fait défiler pendant qu'un objet est tenu.
+        weak var objectScrollPan: UIPanGestureRecognizer?
         weak var pageMenu: UIEditMenuInteraction?
         weak var pencilHover: UIHoverGestureRecognizer?
         let hoverCursor = PencilHoverCursorView(frame: .zero)
@@ -43,6 +48,8 @@ extension NotebookCanvas {
         var directMediaPress: (page: UUID, start: CGPoint)?
         var toolOptionsOpen = false
         var onDismissToolOptions: (() -> Void)?
+        var pagesPanelOpen = false
+        var onDismissPagesPanel: (() -> Void)?
         var onAddLink: ((UUID, CGPoint) -> Void)?
         var defaultPanTypes: [NSNumber] = []
         var drawingRevision: Int
