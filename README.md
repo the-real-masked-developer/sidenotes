@@ -561,9 +561,9 @@ Autres choix dans **Réglages › Photos de diapo › Placement** :
   - notes en **français** même si la diapo est en anglais (les termes techniques d'origine sont gardés entre parenthèses), en anglais, ou dans la langue de la diapo ;
   - ta **filière** (« Médecine, 3e année »…), pour que l'IA adapte le niveau et le vocabulaire.
 
-> **Choix automatique Flash / Flash-Lite** (*Réglages › Google Gemini › Choix du modèle*, « Automatique » par défaut) : **Flash** pour les diapos avec **schéma**, les **exercices** à corriger, les questions de raisonnement et les gros paquets de flashcards ; **Flash-Lite** pour le reste. Les 2 dernières requêtes Flash du jour sont gardées en réserve. Si un quota est épuisé, l'app réessaie avec l'autre modèle, puis avec GitHub Models. Sous chaque réponse : le modèle utilisé et pourquoi. Dans les Réglages : la consommation du jour.
+ > **Gemini automatique** : Flash-Lite pour les diapos courantes et Flash pour les schémas, exercices et tâches complexes. Le routage préfère les modèles texte/vision avec offre gratuite vérifiée ; une limite peut provoquer une reprise sur l'autre gamme Gemini. Les quotas réels varient selon le projet ; consulte Google AI Studio. Aucun autre fournisseur n'est utilisé automatiquement.
 >
-> **Quota Gemini gratuit** : choisis un modèle **Flash-Lite** (≈ 500 requêtes/jour) plutôt que **Flash** (≈ 20/jour, vite épuisé avec une note par photo). Les quotas sont fixés par Google et peuvent changer. En mode « Compte ChatGPT », les notes ne sont pas automatiques (ça ferait sortir de l'app à chaque photo) : génère-les depuis la photo.
+ > **Quota Gemini gratuit** : utilise un projet Google AI Studio non facturé. Le compteur de l'app est local, pas un relevé de quota. En mode « Compte ChatGPT », les notes ne sont pas automatiques : génère-les depuis la photo.
 
 ### Le compagnon 📎
 Un **petit trombone avec des yeux** (sans fond), dans tes carnets : par défaut **à gauche, dans le vide à côté de la page** (contre le bord gauche s'il n'y a pas de place).
@@ -585,6 +585,10 @@ Il est économe : aucune animation en continu, juste un clignement des yeux de t
 - **Flashcards**, **page de couverture** (activer ou désactiver).
 - **Exporter** : Goodnotes (bêta), PDF, PNG, carnet Sidenotes.
 - **Rechercher** dans tout le carnet (diapos, zones de texte, réponses IA), **renommer**.
+
+### Qualité pédagogique des réponses IA
+
+Les prompts communs à Gemini et ChatGPT distinguent le cours, les compléments et les incertitudes. L'explication détaillée couvre les notions et mécanismes, conserve les termes d'origine, valeurs, unités et conditions utiles ; la transcription reste dans la langue source. Les flashcards visent un rappel actif par notion et respectent les préférences de langue. Le contexte OCR n'est plus coupé à 4 000 caractères ; les variantes éditées et retranscrites sont distinguées. Les réponses JSON restent compatibles avec les anciens carnets. Un refus de taille du fournisseur reste explicite. Une seule requête par diapo hors reprises ; les schémas vectoriels ne nécessitent pas de génération d'image payante. Qualité réelle à vérifier.
 
 ### Flashcards
 1. **⋯ › Flashcards › Générer**.
@@ -636,12 +640,12 @@ Le rapport signale ce qui fausse la comparaison : iPad en charge, luminosité ch
 
 Il propose cinq actions : **décrire** les images et schémas, des **compléments** d'information, des **substituts** (explication plus simple, analogie, schéma redessiné), des **idées d'illustrations**, et une **question libre**. Chaque réponse peut être **ajoutée à la page**.
 
-Quatre façons de le connecter, à choisir dans **Réglages › Assistant IA** :
+Trois modes utilisables et un mode historique, dans **Réglages › Assistant IA** :
 
 | Mode | Prix | Images générées | Ce qu'il faut |
 |---|---|---|---|
-| **GitHub Models** | **Gratuit**, nombre de requêtes limité par jour | ❌ | Un jeton GitHub gratuit. Le guide est dans les Réglages. |
-| **Google Gemini** (par défaut) | **Gratuit**, avec le quota quotidien de Google | ❌ | Une clé Google AI Studio gratuite. Le guide est dans les Réglages. |
+| **GitHub Models (historique)** | Service retiré | ❌ | Ancien réglage conservé ; ne plus utiliser. |
+| **Google Gemini** (par défaut) | **Gratuit** dans les limites Free Tier de ton projet | ❌ pour les modèles texte | Clé d'un projet Google AI Studio non facturé. |
 | **Mon compte ChatGPT** | **Inclus** dans ton abonnement | ❌ | Un raccourci iOS à créer une fois. Le guide est dans les Réglages. |
 | **API OpenAI** | **Payant à l'usage** : ≈ 0,015 € par action, ≈ 0,04 € par image | ✅ | Une clé API (platform.openai.com) |
 
@@ -649,7 +653,7 @@ Quatre façons de le connecter, à choisir dans **Réglages › Assistant IA** :
 - En mode API, l'app affiche le **coût réel** de chaque réponse et le **total du mois**. Tu peux fixer un **plafond mensuel**.
 - Une clé API facultative permet d'activer **seulement les images** tout en restant en mode gratuit pour le reste.
 - La photo et le texte de la diapo ne sont envoyés **que quand tu lances une action**.
-- **Pas d'entretien** : si OpenAI, Google ou GitHub arrête un modèle, l'app passe automatiquement au suivant d'une liste et retient celui qui fonctionne. Les noms des modèles restent modifiables dans les Réglages.
+- Si un modèle devient indisponible, l'app peut essayer un autre modèle du même fournisseur. Les choix automatiques Gemini restent limités aux modèles texte/vision dont l'offre gratuite a été vérifiée ; le catalogue et la saisie manuelle restent disponibles. Aucun basculement automatique vers l'API OpenAI payante.
 
 ### Choisir les modèles (texte et images)
 Dans **Réglages**, chaque modèle se choisit dans un **vrai sélecteur** :
@@ -665,10 +669,8 @@ Dans **Réglages**, chaque modèle se choisit dans un **vrai sélecteur** :
 
 > Ne lie pas de carte bancaire au projet Google : tu restes dans la formule gratuite, sans risque de facture. En formule gratuite, Google peut utiliser tes contenus pour améliorer ses modèles.
 
-### Obtenir le jeton GitHub gratuit
-1. Sur github.com, ouvre **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**.
-2. Dans *Permissions*, ajoute **Models : Read-only**. Rien d'autre n'est nécessaire.
-3. Copie le jeton et colle-le dans **Réglages › GitHub Models**.
+### Ancien mode GitHub Models
+Le service est retiré depuis le 30/07/2026 selon la [documentation GitHub](https://docs.github.com/en/github-models). Les anciennes préférences sont conservées ; choisis Gemini ou ChatGPT. L'application n'utilise plus GitHub Models en secours automatique.
 
 ---
 
@@ -1339,3 +1341,5 @@ En mode Diapos et notes, le volet est **fermé au démarrage du cours** (depuis 
 - 12/12/2026 — RG-148 : cadrage guidé par la diapo suivie, vérification plus fine du cliché, détection des bandes progressives, réduction des recherches de contours au repos. Fusion et révisions expérimentales désactivées avant validation v7 ; CI et appareil requis.
 
 - 12/12/2026 — RG-149 : correction de la compilation de l'écran caméra en mode cours, sans changement visible ni retrait du moteur RG-148.
+
+- 15/12/2026 — IA #87 (candidat) : prompts pédagogiques multi-fournisseurs, contexte OCR intégral, JSON portable, priorité Gemini 3.5 Flash-Lite / 3.8 Flash avec offre Free Tier vérifiée, quotas par projet, aucun secours inter-fournisseur automatique. Intégration et validation réelle à confirmer.

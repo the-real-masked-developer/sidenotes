@@ -9,7 +9,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .github: return "GitHub Models — gratuit"
+        case .github: return "GitHub Models — ancien service retiré"
         case .gemini: return "Google Gemini — gratuit (quota Google)"
         case .shortcut: return "Mon compte ChatGPT — inclus dans l'abonnement"
         case .api: return "API OpenAI — payant, tout inclus"
@@ -19,7 +19,8 @@ enum AIProvider: String, CaseIterable, Identifiable {
     /// Ce que coûte une action texte avec ce mode.
     var textCostLabel: String {
         switch self {
-        case .github, .gemini: return "Gratuit"
+        case .github: return "Service retiré"
+        case .gemini: return "Free Tier (selon projet)"
         case .shortcut: return "Inclus"
         case .api: return Pricing.short(Pricing.estimateText)
         }
