@@ -201,7 +201,7 @@ extension NotebookEditorModel {
                     if p.notes.isEmpty && p.diagram == nil { updatePhoto(id) { $0.showNotes = false } }
                 } else if !notes.isEmpty {
                     // Les notes vont dans une zone de texte sous la photo (déplaçable, élargissable, police ajustée à la page).
-                    placeNotesBox(for: id)
+                    placeNotesBox(for: id, replacing: p.notes)
                 }
                 commit()
                 relayout()

@@ -28,6 +28,8 @@ extension NotebookCanvas {
         var lassoOrigin: CGPoint?
         var lassoSelectionTask: Task<Void, Never>?
         var pencilInContact = false
+        /// RG-175 : dernier relevé du Pencil (horloge monotone), pour ignorer la paume.
+        var lastPencilLift: TimeInterval?
         /// RG-161 : après un contact, l'ancien point de survol (celui d'avant
         /// le contact) n'est plus valable. Attendre un nouveau survol.
         var hoverAwaitingFreshSample = false

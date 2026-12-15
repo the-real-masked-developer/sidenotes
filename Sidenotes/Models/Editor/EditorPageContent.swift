@@ -109,16 +109,20 @@ extension NotebookEditorModel {
             setImages(list, on: page)
         }
         if var list = textBoxes[page] {
+            // RG-177 : page de cours : le texte se place presque au bord, comme les diapos.
+            let lecture = s.lecture != nil
+            let tm = TextPlacementMargins.inset(lecture: lecture)
             for i in list.indices where wanted(list[i].id) {
                 var b = list[i]
                 guard b.lectureNoteLayout == nil else { continue } // ancrée à son emplacement de cours
-                b.width = min(b.width, W - 2 * m - 12)
-                if let bh = b.boxHeight { b.boxHeight = min(bh, H - 2 * m) }
+                if let bottom = TextPlacementMargins.bottomToStore(lecture: lecture) { b.fitBottom = bottom }
+                b.width = min(b.width, TextPlacementMargins.maxTextWidth(pageWidth: W, lecture: lecture))
+                if let bh = b.boxHeight { b.boxHeight = min(bh, TextPlacementMargins.maxBoxHeight(pageHeight: H, lecture: lecture)) }
                 // Mesurer à taille souhaitée avant l'ajustement près du bord inférieur (zone neuve),
                 // ou tel qu'affiché (zone placée à la main : ce qu'on voit sélectionné reste en place).
                 let f = (keepFontSize ? Self.unfittedBoxFrame(b) : Self.frame(of: b, pageHeight: s.pageMinHeight))
                     .rotatedBounds(b.rotation)
-                let d = PageContainment.translation(for: f, in: CGSize(width: W, height: H), inset: m)
+                let d = PageContainment.translation(for: f, in: CGSize(width: W, height: H), inset: tm)
                 b.center = CGPoint(x: b.center.x + d.x, y: b.center.y + d.y)
                 if b != list[i] { list[i] = b; changed = true }
             }

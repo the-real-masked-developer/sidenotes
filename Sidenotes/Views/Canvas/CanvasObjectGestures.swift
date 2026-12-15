@@ -11,6 +11,9 @@ extension NotebookCanvas.Coordinator {
             // Ne pas voler les appuis longs de sélection de texte ou les objets.
             guard !blocksInk, !toolOptionsOpen, model.selection == nil, model.captionEdit == nil,
                   !model.fingerDrawing || !drawMode || liveMode else { return false }
+            // RG-175 : main posée pendant l'écriture au Pencil → ni déplacement ni menu.
+            guard PencilPalmGuard.allowsFingerHold(pencilInContact: pencilInContact, lastLift: lastPencilLift,
+                                                   now: ProcessInfo.processInfo.systemUptime) else { return false }
             for (id, cell) in cells {
                 let p = g.location(in: cell)
                 if cell.bounds.contains(p) {
@@ -113,6 +116,18 @@ extension NotebookCanvas.Coordinator {
         if let drag = directMediaPress { cells[drag.page]?.layer.zPosition = 0 }
         directMediaPress = nil
         model.finishDirectMediaDrag(cancelled: cancelled)
+    }
+
+    /// RG-175 : le Pencil touche l'écran pendant qu'un objet est tenu au doigt :
+    /// ce « doigt » est la paume. L'objet retrouve sa place exacte (sans
+    /// historique) et l'appui long en cours est abandonné.
+    func cancelHeldObjectForPencil() {
+        guard directMediaPress != nil else { return }
+        endDirectMediaPress(cancelled: true)
+        if let press = pagePress, press.isEnabled {
+            press.isEnabled = false
+            press.isEnabled = true
+        }
     }
 
     /// RG-163 : objet tenu d'un doigt (diapo, image) ; un second doigt fait

@@ -580,8 +580,12 @@ struct TextBox: Codable, Identifiable, Equatable {
     var layerOrder: Int?          // ordre facultatif entre objets, anciens fichiers compatibles
     /// Police ajustée à la page : `fontSize` est la taille souhaitée, réduite si la zone dépasserait le bas de la page.
     var autoFit: Bool?
-    /// Zone écrite par l'IA (notes d'une photo, réponses de l'assistant) : gras en **…**, fond léger.
+    /// Ancienne zone écrite par l'IA (avant RG-176) : texte en markdown (gras en **…**), fond léger.
+    /// Convertie en texte normal dès qu'on la touche avec l'outil Texte.
     var ai: Bool?
+    /// RG-176 : zone posée depuis l'IA, en texte normal (sans markdown), modifiable comme une autre.
+    /// Sert seulement à la reconnaître (notes d'une photo, texte exclu du contexte envoyé à l'IA).
+    var fromAI: Bool?
     /// Photo dont cette zone contient les notes de l'IA (pour la remplacer si on les régénère).
     var sourcePhoto: UUID?
     /// Hauteur choisie à la main (poignées du haut / du bas), marges comprises. nil = la hauteur du texte.
@@ -589,13 +593,28 @@ struct TextBox: Codable, Identifiable, Equatable {
     var boxHeight: CGFloat?
     var linkURL: String?           // URL facultative, anciens fichiers compatibles
     var lectureNoteLayout: LectureNoteLayout?  // texte lié à une position fixe de cours, indépendant des diapos
+    /// RG-177 : marge du bas avant que la police d'une zone ajustée se réduise. nil = 40 pt (pages ordinaires,
+    /// anciennes zones) ; 4 pt pour une zone posée ou déplacée sur une page de cours.
+    var fitBottom: CGFloat?
 }
 
 extension TextBox {
     static let minFitSize: CGFloat = 6
 
-    /// Texte tel qu'affiché (sans les marques markdown des zones de l'IA, RG-170).
+    /// Texte tel qu'affiché (sans les marques markdown des anciennes zones de l'IA, RG-170).
     var plainText: String { ai == true ? AIMarkdown.plain(text) : text }
+
+    /// Zone venue de l'IA, quel que soit son format (ancienne en markdown ou texte normal, RG-176).
+    var isFromAI: Bool { ai == true || fromAI == true }
+
+    /// RG-176 : une ancienne zone markdown de l'IA devient une zone de texte normal (aucun mot retiré,
+    /// seuls les marqueurs de mise en forme disparaissent). Sans effet sur les autres zones.
+    mutating func convertAIMarkdownToPlainText() {
+        guard ai == true else { return }
+        text = AIMarkdown.plain(text)
+        ai = nil
+        fromAI = true
+    }
 
     /// Hauteur de la zone (marges comprises) pour une taille de police donnée.
     func height(fontSize size: CGFloat) -> CGFloat {
@@ -612,7 +631,7 @@ extension TextBox {
         if let lectureNoteLayout { return (fontSize, lectureNoteLayout.bounds) }
         let base = height(fontSize: fontSize)
         let top = center.y - base / 2
-        let available = pageHeight - PageMetrics.margin - top
+        let available = pageHeight - TextPlacementMargins.fitBottom(stored: fitBottom) - top
         var size = fontSize
         var h = base
         if autoFit == true, h > available {

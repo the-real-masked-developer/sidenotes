@@ -19,7 +19,7 @@ extension NotebookEditorModel {
         }
         let pdf = s.ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isPDF, !pdf.isEmpty { parts.append(pdf) }
-        for b in textBoxes[page] ?? s.textBoxes where b.ai != true { parts.append(b.plainText) }
+        for b in textBoxes[page] ?? s.textBoxes where !b.isFromAI { parts.append(b.plainText) }
         return parts.joined(separator: "\n\n")
     }
 
@@ -41,14 +41,15 @@ extension NotebookEditorModel {
         }
     }
 
-    /// Réponse de l'IA posée sur la page, dans une zone de texte (sélectionnée : on la place où on veut).
+    /// Réponse de l'IA posée sur la page, dans une zone de texte normal (RG-176 : modifiable comme une autre,
+    /// sans marqueurs markdown) ; sélectionnée : on la place où on veut.
     func insertAIText(_ text: String, page: UUID) {
         guard let s = slide(page) else { return }
         finalizeSelection()
-        var box = TextBox(text: text, center: .zero, width: min(360, s.pageWidth - 2 * PageMetrics.margin), fontSize: 11,
-                          colorHex: "#2B2F3A")
+        var box = TextBox(text: AIMarkdown.plain(text), center: .zero, width: min(360, s.pageWidth - 2 * PageMetrics.margin),
+                          fontSize: 11, colorHex: "#2B2F3A")
         box.autoFit = true
-        box.ai = true
+        box.fromAI = true
         box.center = CGPoint(x: s.pageWidth / 2, y: s.pageMinHeight * 0.6)
         startSelection(Selection(pageID: page, strokes: [], boxes: [box], images: [], bounds: .zero))
         commit()

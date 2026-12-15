@@ -44,7 +44,7 @@ extension NotebookEditorModel {
             // Réutiliser une unique zone libre ancienne entièrement contenue dans le bloc,
             // sans fusionner les textes ou supprimer les anciens objets.
             let candidates = (textBoxes[page] ?? []).filter { old in
-                guard old.lectureNoteLayout == nil, old.ai != true, old.linkURL == nil,
+                guard old.lectureNoteLayout == nil, !old.isFromAI, old.linkURL == nil,
                       abs(old.rotation ?? 0) < 0.0001 else { return false }
                 let rect = Self.frame(of: old, pageHeight: slide(page)?.pageMinHeight ?? PageMetrics.minHeight)
                 return layout.bounds.contains(rect) && [CGPoint(x: rect.minX, y: rect.minY),
@@ -133,7 +133,8 @@ extension NotebookEditorModel {
               let s = slide(page) else { return }
         let size = TextBoxSizing.stepped(EditorSelectionController.shownFontSize(box, pageHeight: s.pageMinHeight), up: up)
         let next = EditorSelectionController.resized(box, fontSize: size, pageWidth: s.pageWidth,
-                                                     pageHeight: s.pageMinHeight, displayHeight: displaySize(of: page).height)
+                                                     pageHeight: s.pageMinHeight, displayHeight: displaySize(of: page).height,
+                                                     lecture: s.lecture != nil)
         guard next != box else { return }
         updateBox(id, on: page) { $0 = next }
         invalidateThumbnails()
@@ -155,7 +156,8 @@ extension NotebookEditorModel {
         sel.boxes = sel.boxes.map { b in
             let size = TextBoxSizing.stepped(EditorSelectionController.shownFontSize(b, pageHeight: s.pageMinHeight), up: up)
             return EditorSelectionController.resized(b, fontSize: size, pageWidth: s.pageWidth,
-                                                     pageHeight: s.pageMinHeight, displayHeight: display)
+                                                     pageHeight: s.pageMinHeight, displayHeight: display,
+                                                     lecture: s.lecture != nil)
         }
         sel.bounds = selectionBounds(of: sel)
         selection = sel

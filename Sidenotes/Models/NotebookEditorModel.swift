@@ -146,7 +146,12 @@ final class NotebookEditorModel {
         selectionState.focusBoxID(in: (boxesOnPage(page) ?? []).map(\.id))
     }
     func setSelectedBoxID(_ id: UUID?, on page: UUID) {
-        if let id { if box(id, on: page) != nil { selectedBoxID = id } }
+        if let id {
+            guard let b = box(id, on: page) else { return }
+            // RG-176 : une ancienne zone de l'IA (markdown) devient du texte normal dès qu'on la touche pour écrire.
+            if b.ai == true { updateBox(id, on: page) { $0.convertAIMarkdownToPlainText() } }
+            selectedBoxID = id
+        }
         else if selectedBoxID(on: page) != nil { selectedBoxID = nil }
     }
     func setFocusBoxID(_ id: UUID?, on page: UUID) {

@@ -18,6 +18,8 @@ struct TextBoxesLayer: View {
     var pageHeight: CGFloat = PageMetrics.minHeight
     /// Poignées à taille d'écran constante (inverse du zoom de la page).
     var handleScale: CGFloat = 1
+    /// RG-177 : page de cours : le texte se place presque au bord, comme les diapos.
+    var lecturePage = false
     @FocusState private var focused: UUID?
     @State private var lectureFocus: UUID?
 
@@ -42,6 +44,7 @@ struct TextBoxesLayer: View {
                                 pageHeight: pageHeight,
                                 pageWidth: pageWidth,
                                 handleScale: handleScale,
+                                lecturePage: lecturePage,
                                 isSelected: interactive && selectedID == box.id,
                                 focused: $focused,
                                 lectureFocused: lectureFocus == box.id,
@@ -97,6 +100,7 @@ private struct EditableTextBox: View {
     let pageHeight: CGFloat
     let pageWidth: CGFloat
     let handleScale: CGFloat
+    let lecturePage: Bool
     let isSelected: Bool
     var focused: FocusState<UUID?>.Binding
     var lectureFocused: Bool
@@ -190,11 +194,12 @@ private struct EditableTextBox: View {
                                 if moveStart == nil { moveStart = s; onDragging(true) }
                                 var moved = box
                                 moved.center = CGPoint(x: s.x + v.translation.width, y: s.y + v.translation.height)
+                                if let bottom = TextPlacementMargins.bottomToStore(lecture: lecturePage) { moved.fitBottom = bottom }
                                 // RG-173 : cadre tel qu'affiché ; une zone ajustée descend en réduisant sa police
                                 // au lieu de rebondir vers le haut.
                                 let frame = NotebookEditorModel.frame(of: moved, pageHeight: pageHeight).rotatedBounds(moved.rotation)
                                 let d = PageContainment.translation(for: frame, in: CGSize(width: pageWidth, height: pageHeight),
-                                                                    inset: PageMetrics.margin / 2)
+                                                                    inset: TextPlacementMargins.inset(lecture: lecturePage))
                                 moved.center.x += d.x; moved.center.y += d.y
                                 box = moved
                             }
@@ -214,7 +219,8 @@ private struct EditableTextBox: View {
                             .onChanged { v in
                                 let s = widthStart ?? box.width
                                 widthStart = s
-                                box.width = min(max(s + v.translation.width, 60), pageWidth - 40)
+                                box.width = min(max(s + v.translation.width, 60),
+                                                TextPlacementMargins.maxTextWidth(pageWidth: pageWidth, lecture: lecturePage))
                             }
                             .onEnded { _ in widthStart = nil; onCommit() })
                 }
@@ -228,10 +234,14 @@ private struct EditableTextBox: View {
                             .onChanged { v in
                                 let s = heightStart ?? lay.frame.height
                                 heightStart = s
+                                if let bottom = TextPlacementMargins.bottomToStore(lecture: lecturePage), box.fitBottom != bottom {
+                                    box.fitBottom = bottom
+                                }
                                 var text = box
                                 text.boxHeight = nil
                                 let natural = text.fitted(pageHeight: pageHeight).frame.height
-                                let h = min(max(s + v.translation.height, 30), pageHeight - PageMetrics.margin)
+                                let h = min(max(s + v.translation.height, 30),
+                                            TextPlacementMargins.maxBoxHeight(pageHeight: pageHeight, lecture: lecturePage))
                                 let before = box.fitted(pageHeight: pageHeight).frame.height
                                 box.boxHeight = h > natural + 1 ? h : nil
                                 if box.autoFit != true && box.ai != true {   // zone placée par son centre : le haut ne bouge pas
@@ -328,6 +338,12 @@ private enum LectureNoteTypesetting {
 
 private final class LectureNoteTextView: UITextView {
     var cutout: CGRect?
+    /// RG-178 : la taille vient toujours du bloc, jamais du texte. Sans défilement, un UITextView annonce
+    /// la largeur de sa plus longue ligne non coupée : SwiftUI l'élargissait (centré) au fil de la frappe
+    /// et le texte glissait vers la gauche, sur la diapo.
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: UIView.noIntrinsicMetric, height: UIView.noIntrinsicMetric)
+    }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         super.point(inside: point, with: event) && cutout?.contains(point) != true
     }
@@ -350,6 +366,10 @@ private struct LectureNoteEditor: UIViewRepresentable {
         view.isOpaque = false
         view.delegate = context.coordinator
         view.isScrollEnabled = false
+        for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {      // RG-178 : jamais plus grand que le bloc
+            view.setContentCompressionResistancePriority(.defaultLow, for: axis)
+            view.setContentHuggingPriority(.defaultLow, for: axis)
+        }
         view.textContainerInset = UIEdgeInsets(top: layout.inset, left: layout.inset, bottom: layout.inset, right: layout.inset)
         view.textContainer.widthTracksTextView = false
         view.textContainer.heightTracksTextView = false
@@ -358,6 +378,11 @@ private struct LectureNoteEditor: UIViewRepresentable {
         LectureNoteTypesetting.configure(view.textContainer, layout: layout)
         view.text = box.text
         return view
+    }
+
+    /// RG-178 : exactement la taille du bloc, quel que soit le texte (même règle que les pages clavier).
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: LectureNoteTextView, context: Context) -> CGSize? {
+        layout.editorSize
     }
 
     func updateUIView(_ view: LectureNoteTextView, context: Context) {

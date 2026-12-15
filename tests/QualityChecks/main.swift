@@ -649,6 +649,10 @@ require(noteLayout.index == 2 && noteLayout.bounds == CGRect(x: 12, y: 12, width
 require(noteLayout.cutout == CGRect(x: 0, y: 0, width: 288, height: 100), "B03 exclusion")
 require(!noteLayout.contains(CGPoint(x: 100, y: 50)) && noteLayout.contains(CGPoint(x: 400, y: 50)) && noteLayout.contains(CGPoint(x: 100, y: 130)), "B03 hit shape")
 require(noteLayout.textExclusion?.width == 288 && noteLayout.textExclusion?.height == 100, "B03 text exclusion margin")
+// RG-178 : l'éditeur clavier a toujours exactement la taille du bloc (jamais celle du texte tapé).
+require(noteLayout.editorSize == CGSize(width: 571, height: 170), "RG-178 : éditeur = bloc")
+let degenerateNote = LectureNoteLayout(index: 0, region: LectureGrid.NoteRegion(rectangle: CGRect(x: 5, y: 5, width: 0, height: 0)))
+require(degenerateNote.editorSize == CGSize(width: 1, height: 1), "RG-178 : bloc vide → taille minimale, jamais nulle")
 let noteLayoutData = try! JSONEncoder().encode(noteLayout)
 require((try? JSONDecoder().decode(LectureNoteLayout.self, from: noteLayoutData)) == noteLayout, "B03 layout persistence")
 // #55 B05 : le masque général ne détruit pas les préférences, fusion par champ.
@@ -2075,3 +2079,47 @@ func textBoxSizingChecks() {
     print("PASS: RG-173 text box sizing (A−/A+, corners, placement)")
 }
 textBoxSizingChecks()
+
+func pencilPalmGuardChecks() {
+    typealias G = PencilPalmGuard
+    require(G.allowsFingerHold(pencilInContact: false, lastLift: nil, now: 100), "RG-175 : sans Pencil, maintenir une diapo au doigt marche")
+    require(!G.allowsFingerHold(pencilInContact: true, lastLift: nil, now: 100)
+            && !G.allowsFingerHold(pencilInContact: true, lastLift: 10, now: 100), "RG-175 : Pencil sur l'écran → paume, pas de déplacement")
+    require(!G.allowsFingerHold(pencilInContact: false, lastLift: 100, now: 100.3)
+            && !G.allowsFingerHold(pencilInContact: false, lastLift: 100, now: 100 + G.quietAfterLift - 0.01),
+            "RG-175 : main posée entre deux traits → pas de déplacement")
+    require(G.allowsFingerHold(pencilInContact: false, lastLift: 100, now: 100 + G.quietAfterLift + 0.01)
+            && G.allowsFingerHold(pencilInContact: false, lastLift: 100, now: 160), "RG-175 : Pencil posé depuis un moment → doigt accepté")
+    require(!G.allowsFingerHold(pencilInContact: false, lastLift: 100, now: 99), "RG-175 : horloge incohérente → prudence")
+    require(G.allowsFingerHold(pencilInContact: false, lastLift: .nan, now: 100)
+            && G.allowsFingerHold(pencilInContact: false, lastLift: 100, now: .infinity), "RG-175 : valeur invalide → pas de blocage durable")
+    require(G.quietAfterLift > 0.5 && G.quietAfterLift < 1.5, "RG-175 : délai court, ne gêne pas un déplacement voulu")
+    print("PASS: RG-175 palm guard (finger hold after Pencil)")
+}
+pencilPalmGuardChecks()
+
+func textPlacementMarginChecks() {
+    typealias M = TextPlacementMargins
+    require(M.inset(lecture: false) == 20 && M.fitBottom(stored: nil) == 40 && M.bottomToStore(lecture: false) == nil,
+            "RG-177 : page ordinaire et anciennes zones : marges d'avant inchangées")
+    require(M.maxTextWidth(pageWidth: 595, lecture: false) == 595 - 52 && M.maxBoxHeight(pageHeight: 842, lecture: false) == 802,
+            "RG-177 : page ordinaire : largeur et hauteur maximales d'avant")
+    require(M.inset(lecture: true) == 4 && M.bottomToStore(lecture: true) == 4 && M.fitBottom(stored: 4) == 4,
+            "RG-177 : page de cours : le texte va jusqu'à 4 pt du bord")
+    require(M.inset(lecture: true) < 12, "RG-177 : page de cours : texte au moins aussi près du bord que les diapos (12 pt)")
+    require(M.maxTextWidth(pageWidth: 595, lecture: true) == 575 && M.maxBoxHeight(pageHeight: 842, lecture: true) == 834,
+            "RG-177 : page de cours : presque toute la largeur et la hauteur")
+    require(M.fitBottom(stored: .nan) == 40 && M.fitBottom(stored: .infinity) == 40 && M.fitBottom(stored: 500) == 40
+            && M.fitBottom(stored: -3) == 0, "RG-177 : marge enregistrée invalide → bornée, jamais plus grande qu'avant")
+    require(M.maxTextWidth(pageWidth: 30, lecture: true) == 60 && M.maxBoxHeight(pageHeight: 10, lecture: false) == 30,
+            "RG-177 : page minuscule → tailles minimales, jamais négatives")
+    // Zone posée contre le bord gauche d'une page de cours : elle reste à 4 pt, pas à 20 pt.
+    let page = CGSize(width: 595, height: 842)
+    let frame = CGRect(x: -10, y: 830, width: 200, height: 30)
+    let lecture = PageContainment.translation(for: frame, in: page, inset: M.inset(lecture: true))
+    let ordinary = PageContainment.translation(for: frame, in: page, inset: M.inset(lecture: false))
+    require(frame.minX + lecture.x == 4 && frame.maxY + lecture.y == 838, "RG-177 : page de cours : zone gardée à 4 pt du bord")
+    require(frame.minX + ordinary.x == 20 && frame.maxY + ordinary.y == 822, "RG-177 : page ordinaire : toujours 20 pt")
+    print("PASS: RG-177 text placement margins")
+}
+textPlacementMarginChecks()

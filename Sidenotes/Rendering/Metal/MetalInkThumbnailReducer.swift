@@ -102,11 +102,9 @@ final class MetalInkThumbnailReducer {
         guard ok, !Task.isCancelled, stillCurrent(), scheduler.maySubmit(permit),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
 
-        let owner = Unmanaged.passRetained(output)
-        guard let provider = CGDataProvider(dataInfo: owner.toOpaque(), data: output.buffer.contents(),
-            size: bytes, releaseData: { info,_,_ in
-                if let info { Unmanaged<MetalBufferPool.Allocation>.fromOpaque(info).release() }
-            }) else { owner.release(); return nil }
+        // RG-174 : rappel de libération formé hors acteur.
+        guard let provider = RetainedImageProvider.make(owner: output, bytes: output.buffer.contents(),
+                                                        size: bytes) else { return nil }
         let bitmap = CGBitmapInfo.byteOrder32Little.union(CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue))
         guard let cg = CGImage(width:plan.width,height:plan.height,bitsPerComponent:8,bitsPerPixel:32,
               bytesPerRow:row,space:space,bitmapInfo:bitmap,provider:provider,decode:nil,

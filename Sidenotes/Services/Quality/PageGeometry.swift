@@ -22,6 +22,39 @@ enum PageContainment {
     }
 }
 
+/// RG-177 : marges des zones de texte. Page ordinaire : 20 pt autour du cadre et 40 pt en bas avant que
+/// la police d'une zone ajustée se réduise (valeurs d'avant, inchangées). Page de cours (diapos posées
+/// presque bord à bord, 12 à 20 pt) : le texte se place jusqu'à 4 pt du bord, comme les diapos.
+enum TextPlacementMargins {
+    static let ordinaryInset: CGFloat = 20     // = PageMetrics.margin / 2
+    static let ordinaryBottom: CGFloat = 40    // = PageMetrics.margin
+    static let lectureInset: CGFloat = 4
+    /// Espace autour du texte dans son cadre (6 pt de chaque côté).
+    static let framePadding: CGFloat = 12
+
+    /// Distance minimale entre le cadre d'une zone de texte et les bords de la page.
+    static func inset(lecture: Bool) -> CGFloat { lecture ? lectureInset : ordinaryInset }
+
+    /// Marge du bas d'une zone ajustée (sa police se réduit au-delà). nil = règle d'avant (anciennes zones).
+    static func fitBottom(stored: CGFloat?) -> CGFloat {
+        guard let stored, stored.isFinite else { return ordinaryBottom }
+        return min(max(stored, 0), ordinaryBottom)
+    }
+
+    /// Marge du bas à enregistrer pour une zone posée ou touchée sur cette page (nil : rien ne change).
+    static func bottomToStore(lecture: Bool) -> CGFloat? { lecture ? lectureInset : nil }
+
+    /// Largeur maximale du texte d'une zone (son cadre reste dans les marges).
+    static func maxTextWidth(pageWidth: CGFloat, lecture: Bool) -> CGFloat {
+        max(pageWidth - 2 * inset(lecture: lecture) - framePadding, 60)
+    }
+
+    /// Hauteur maximale choisie à la main (poignée du bas).
+    static func maxBoxHeight(pageHeight: CGFloat, lecture: Bool) -> CGFloat {
+        max(pageHeight - 2 * inset(lecture: lecture), 30)
+    }
+}
+
 /// Taille du texte d'une zone de texte (RG-173) : boutons A− / A+ et coins de la sélection.
 /// Coins = tout grandit, texte compris (comme l'aperçu pendant le geste) ; côtés = le texte se réorganise.
 enum TextBoxSizing {
@@ -281,6 +314,10 @@ struct LectureNoteLayout: Codable, Equatable {
     }
 
     var inset: CGFloat { min(6, max(0, min(bounds.width, bounds.height) / 8)) }
+    /// RG-178 : taille de l'éditeur clavier : exactement le bloc, quel que soit le texte tapé.
+    var editorSize: CGSize {
+        CGSize(width: bounds.width.isFinite ? max(1, bounds.width) : 1, height: bounds.height.isFinite ? max(1, bounds.height) : 1)
+    }
     var innerSize: CGSize {
         CGSize(width: max(1, bounds.width - 2 * inset), height: max(1, bounds.height - 2 * inset))
     }

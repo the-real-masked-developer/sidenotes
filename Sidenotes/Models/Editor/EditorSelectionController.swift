@@ -154,18 +154,21 @@ final class EditorSelectionController {
 
     /// RG-173 : nouvelle taille de texte d'une zone. Le haut reste en place ; si la zone dépasserait
     /// le bas de la page à cette taille, elle remonte (la taille choisie est respectée).
+    /// `lecture` : page de cours, marges réduites (RG-177).
     static func resized(_ box: TextBox, fontSize: CGFloat, pageWidth: CGFloat, pageHeight: CGFloat,
-                        displayHeight: CGFloat) -> TextBox {
+                        displayHeight: CGFloat, lecture: Bool = false) -> TextBox {
         var c = box
         c.fontSize = TextBoxSizing.clamped(fontSize)
         guard box.lectureNoteLayout == nil else { return c }     // bloc de cours : cadre fixe
         let f = frame(of: box, pageHeight: pageHeight)
+        if let bottom = TextPlacementMargins.bottomToStore(lecture: lecture) { c.fitBottom = bottom }
         place(&c, top: f.minY, midX: f.midX)
         let wanted = unfittedBoxFrame(c).rotatedBounds(c.rotation)
-        let m = PageMetrics.margin / 2
+        let m = TextPlacementMargins.inset(lecture: lecture)
         let d = PageContainment.translation(for: wanted, in: CGSize(width: pageWidth, height: max(pageHeight, displayHeight)), inset: m)
-        // Une zone ajustée réduit sa police sous `pageHeight - margin` : remonter jusque-là pour garder la taille choisie.
-        let bottom = (c.autoFit == true) ? pageHeight - PageMetrics.margin - 0.5 : max(pageHeight, displayHeight) - m
+        // Une zone ajustée réduit sa police sous sa marge du bas : remonter jusque-là pour garder la taille choisie.
+        let bottom = (c.autoFit == true) ? pageHeight - TextPlacementMargins.fitBottom(stored: c.fitBottom) - 0.5
+                                         : max(pageHeight, displayHeight) - m
         var dy = d.y
         if wanted.maxY + dy > bottom { dy = max(m - wanted.minY, bottom - wanted.maxY) }
         c.center.x += d.x

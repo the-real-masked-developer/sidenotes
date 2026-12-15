@@ -134,6 +134,82 @@ final class EditorBoundaryTests: XCTestCase {
     }
 
     @MainActor
+    func testRG176AITextOnPageIsPlainTextAndHandEditsAreRecognised() throws {
+        let photo = UUID()
+        let notes = [SideNote(kind: .correction, text: "• la **pression** reste constante\n• volume")]
+        // Posé dans la page : même texte, sans marqueurs markdown.
+        let plain = NotebookEditorModel.notesPlainText(notes)
+        XCTAssertFalse(plain.contains("**"))
+        XCTAssertTrue(plain.contains("✦ Correction"))
+        XCTAssertTrue(plain.contains("la pression reste constante"))
+        XCTAssertTrue(plain.contains("volume"))
+        var box = TextBox(text: plain, center: CGPoint(x: 200, y: 200), colorHex: "#2B2F3A")
+        box.fromAI = true
+        box.sourcePhoto = photo
+        XCTAssertTrue(box.isFromAI)
+        XCTAssertEqual(box.plainText, plain)                       // affiché tel quel, comme une zone normale
+        XCTAssertTrue(NotebookEditorModel.isNotesBox(box, of: photo))
+        XCTAssertTrue(NotebookEditorModel.notesBoxUnchanged(box, notes: notes))
+        // Modifiée à la main : reconnue, donc jamais écrasée par de nouvelles notes.
+        box.text += "\nMa remarque"
+        XCTAssertFalse(NotebookEditorModel.notesBoxUnchanged(box, notes: notes))
+        // Zone de texte d'une diapo (même photo, sans IA) : pas une zone de notes.
+        let slideText = TextBox(text: "Titre", center: .zero, sourcePhoto: photo)
+        XCTAssertFalse(NotebookEditorModel.isNotesBox(slideText, of: photo))
+
+        // Ancienne zone markdown : reconnue, puis convertie en texte normal sans perdre un mot.
+        var legacy = TextBox(text: NotebookEditorModel.notesText(notes), center: .zero, colorHex: "#2B2F3A")
+        legacy.ai = true
+        legacy.sourcePhoto = photo
+        XCTAssertTrue(NotebookEditorModel.notesBoxUnchanged(legacy, notes: notes))
+        let shownBefore = legacy.plainText
+        legacy.convertAIMarkdownToPlainText()
+        XCTAssertNil(legacy.ai)
+        XCTAssertEqual(legacy.fromAI, true)
+        XCTAssertEqual(legacy.text, shownBefore)
+        XCTAssertTrue(NotebookEditorModel.isNotesBox(legacy, of: photo))
+        var ordinary = TextBox(text: "**gardé**", center: .zero)
+        ordinary.convertAIMarkdownToPlainText()
+        XCTAssertEqual(ordinary.text, "**gardé**")                 // une zone normale n'est jamais réécrite
+
+        // Anciens fichiers : sans le nouveau champ, ils s'ouvrent comme avant.
+        let old = Data(##"{"id":"\##(UUID().uuidString)","text":"**a**","center":[1,2],"width":220,"fontSize":14,"colorHex":"#000000","ai":true}"##.utf8)
+        let decoded = try JSONDecoder().decode(TextBox.self, from: old)
+        XCTAssertEqual(decoded.ai, true)
+        XCTAssertNil(decoded.fromAI)
+        XCTAssertTrue(decoded.isFromAI)
+        let roundTrip = try JSONDecoder().decode(TextBox.self, from: JSONEncoder().encode(box))
+        XCTAssertEqual(roundTrip, box)
+    }
+
+    @MainActor
+    func testRG177LecturePageTextGoesNearTheEdgeOrdinaryPageUnchanged() {
+        XCTAssertEqual(TextPlacementMargins.ordinaryInset, PageMetrics.margin / 2)
+        XCTAssertEqual(TextPlacementMargins.ordinaryBottom, PageMetrics.margin)
+        var box = TextBox(text: "Une ligne", center: CGPoint(x: 200, y: 830), width: 200, fontSize: 14, colorHex: "#000000")
+        box.autoFit = true
+        // Ancienne zone (sans marge enregistrée) : la police se réduit à 40 pt du bas, comme avant.
+        XCTAssertLessThan(box.fitted(pageHeight: 842).fontSize, 14)
+        // Page de cours : A+ / A− gardent la taille choisie jusqu'à 4 pt du bas.
+        let lecture = EditorSelectionController.resized(box, fontSize: 14, pageWidth: 595, pageHeight: 842,
+                                                        displayHeight: 842, lecture: true)
+        XCTAssertEqual(lecture.fitBottom, TextPlacementMargins.lectureInset)
+        XCTAssertEqual(EditorSelectionController.shownFontSize(lecture, pageHeight: 842), 14)
+        let low = EditorSelectionController.frame(of: lecture, pageHeight: 842)
+        XCTAssertLessThanOrEqual(low.maxY, 842 - TextPlacementMargins.lectureInset)
+        XCTAssertGreaterThan(low.maxY, 842 - PageMetrics.margin)
+        // Page ordinaire : rien ne change.
+        let ordinary = EditorSelectionController.resized(box, fontSize: 14, pageWidth: 595, pageHeight: 842,
+                                                         displayHeight: 842)
+        XCTAssertNil(ordinary.fitBottom)
+        XCTAssertLessThanOrEqual(EditorSelectionController.frame(of: ordinary, pageHeight: 842).maxY, 842 - PageMetrics.margin)
+        // Ancien fichier relu : même mise en page qu'avant.
+        var stored = box
+        stored.fitBottom = nil
+        XCTAssertEqual(stored.fitted(pageHeight: 842).fontSize, box.fitted(pageHeight: 842).fontSize)
+    }
+
+    @MainActor
     func testRG88PaginationDoesNotLoseTextWhenPageCreationFails() {
         let controller = EditorRichTextController()
         let a = UUID(), b = UUID()

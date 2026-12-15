@@ -97,4 +97,40 @@ final class Swift6MigrationTests: XCTestCase {
         XCTAssertEqual(Set(samples).count, 1)
         XCTAssertTrue(samples.allSatisfy { $0.isFinite && $0 > 0 })
     }
+
+    /// RG-174 : RenderBox libère les images Metal sur un fil d'arrière-plan.
+    /// Le rappel de libération ne doit porter aucune vérification du fil
+    /// principal (plantage EXC_BREAKPOINT v1.0.353) et doit rendre la mémoire
+    /// exactement une fois, depuis le fil qui libère l'image.
+    @MainActor
+    func testRG174ImageReleasedOffMainThreadFreesItsOwner() throws {
+        final class Owner {
+            let bytes = UnsafeMutableRawPointer.allocate(byteCount: 64, alignment: 16)
+            let freed: @Sendable (Bool) -> Void
+            init(freed: @escaping @Sendable (Bool) -> Void) {
+                self.freed = freed
+                bytes.initializeMemory(as: UInt8.self, repeating: 0xFF, count: 64)
+            }
+            deinit { freed(Thread.isMainThread); bytes.deallocate() }
+        }
+        final class Slot: @unchecked Sendable { var image: CGImage? }
+        let released = expectation(description: "propriétaire rendu hors du fil principal")
+        let slot = Slot()
+        do {
+            let owner = Owner { onMain in
+                XCTAssertFalse(onMain, "Libération attendue sur le fil qui relâche l'image")
+                released.fulfill()
+            }
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let provider = try XCTUnwrap(RetainedImageProvider.make(owner: owner, bytes: owner.bytes, size: 64))
+            slot.image = CGImage(width: 4, height: 4, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 16,
+                                 space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        }
+        XCTAssertEqual(slot.image?.width, 4, "L'image garde sa mémoire tant qu'elle vit")
+        DispatchQueue.global(qos: .userInitiated).async { slot.image = nil }
+        wait(for: [released], timeout: 5)
+        let refused = Owner { _ in }
+        XCTAssertNil(RetainedImageProvider.make(owner: refused, bytes: refused.bytes, size: 0))
+    }
 }

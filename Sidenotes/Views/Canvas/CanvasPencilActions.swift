@@ -4,10 +4,15 @@ import PencilKit
 extension NotebookCanvas.Coordinator {
     // MARK: Apple Pencil (double-tap)
 
-    func pencilLifted() { pencilInContact = false }
+    func pencilLifted() {
+        pencilInContact = false
+        lastPencilLift = ProcessInfo.processInfo.systemUptime
+    }
 
     func pencilDetected() {
         pencilInContact = true
+        // RG-175 : une diapo « tenue au doigt » pendant que le Pencil écrit est une paume.
+        cancelHeldObjectForPencil()
         hoverAwaitingFreshSample = true
         if erasing == nil { hideHover() }
         if !model.pencilSeen { model.pencilSeen = true }

@@ -348,7 +348,7 @@ Pendant le cours, chaque diapo arrive **toute seule dans un cadre** de ta page, 
 | 🖍 **Surligneur** | Trait **fluo** rond, cumulatif, sous l'encre manuscrite | Dans la **barre flottante**, entre le stylo et la gomme : un feutre dont l'icône prend **la couleur du surligneur choisi**. Un toucher pour surligner, encore un pour ses options (**stabilisation**, **« Lignes droites »**). Touche le stylo de la barre flottante pour revenir à l'écriture. 10 couleurs fluo, 5 épaisseurs. |
 | 🧽 **Gomme** | **Partielle** (par défaut) ou *trait entier* | **Double-tap sur l'Apple Pencil** pour passer à la gomme et revenir. |
 | ➰ **Lasso** | Sélectionner, déplacer, **redimensionner** | Deux icônes : **contour libre** ou **rectangle** en pointillés. Le choix est mémorisé et l'icône de l'outil change avec. Ou touche une image, un texte ou une photo. **Coins : agrandir ; milieu des côtés : étirer**, sans changer l'épaisseur des traits. Mini-barre : couleur, dupliquer, supprimer. |
-| 🔤 **Texte** (ABC) | Zones de texte au clavier | Touche la page pour en poser une : ✥ déplace, ↔ élargit, ↕ allonge (place pour écrire). Couleur et taille (A− / A+) en bas. Arrivée en bas de la page, la police s'ajuste pour que tout tienne ; A+ remonte la zone pour garder la taille choisie. |
+| 🔤 **Texte** (ABC) | Zones de texte au clavier | Touche la page pour en poser une : ✥ déplace, ↔ élargit, ↕ allonge (place pour écrire). Couleur et taille (A− / A+) en bas. Arrivée en bas de la page, la police s'ajuste pour que tout tienne ; A+ remonte la zone pour garder la taille choisie. Sur une **page de cours** (diapos), la zone va presque jusqu'au bord de la page, comme les diapos. |
 | △ **Formes** | Lignes, cercles, rectangles, triangles parfaits | Trace la forme, puis **garde le stylet immobile une demi-seconde**. |
 | ┄ **Pointillés** | Trait en tirets | Dans les options du stylo. |
 
@@ -541,11 +541,12 @@ Autres choix dans **Réglages › Photos de diapo › Placement** :
 | 📊 **Le schéma expliqué** | Seulement s'il y a un schéma, un graphique ou un tableau |
 | ✅ **Correction** | La solution détaillée si la diapo contient un exercice ; sinon les erreurs ou imprécisions repérées |
 
-- **Page aérée** : sur la page, chaque note ne montre que **l'essentiel**, en 2 à 4 puces courtes avec les mots-clés en **gras**. Le **détail complet** se déplie dans la fiche de la photo (bouton **I**).
+- **Page aérée** : sur la page, chaque note ne montre que **l'essentiel**, en 2 à 4 puces courtes. Le **détail complet** se déplie dans la fiche de la photo (bouton **I**).
 - **Une seule requête IA par photo**, quel que soit le nombre de notes : c'est économe en quota.
 - **Couper les notes de l'IA pour un carnet** : *⋯ › Carnet › Notes de l'IA après chaque photo*. Ce choix ne vaut que pour ce carnet (le réglage général reste dans les Réglages).
-- **La zone de notes est indépendante de la photo** : touche-la pour la sélectionner (*Poser les notes dans la page* du volet IA la sélectionne directement), puis glisse-la pour la **déplacer** : elle reste où tu la lâches. Tire un **coin** pour la redimensionner avec son texte, ou le **milieu d'un côté** pour l'élargir sans changer la taille du texte. **A− / A+** dans la mini-barre règlent la taille du texte. Avec l'outil **Texte**, tu peux aussi **modifier** son contenu.
-- **Près du bas de la page**, le texte est réduit automatiquement pour que tout tienne (jusqu'à 6 pt). Remonte la zone ou élargis-la : le texte reprend sa taille. **A+** remonte la zone juste assez pour garder la taille choisie.
+- **La zone de notes est indépendante de la photo** : touche-la pour la sélectionner (*Poser les notes dans la page* du volet IA la sélectionne directement), puis glisse-la pour la **déplacer** : elle reste où tu la lâches. Tire un **coin** pour la redimensionner avec son texte, ou le **milieu d'un côté** pour l'élargir sans changer la taille du texte. **A− / A+** dans la mini-barre règlent la taille du texte.
+- **C'est du texte normal** : avec l'outil **Texte**, touche la zone pour écrire, corriger ou effacer ce que tu veux, comme dans n'importe quelle zone (plus de symboles `**`, plus de fond coloré). Une zone posée avant le 15/12/2026 devient du texte normal dès que tu la touches avec l'outil Texte, sans perdre un mot. Si l'IA refait les notes de la photo, une zone que tu as **modifiée est gardée telle quelle** (les nouvelles notes sont dans le volet IA) ; une zone jamais modifiée est mise à jour **là où tu l'as placée**.
+- **Près du bas de la page**, le texte est réduit automatiquement pour que tout tienne (jusqu'à 6 pt). Sur une page de cours, cela n'arrive qu'à 4 pt du bas (au lieu de 40 pt). Remonte la zone ou élargis-la : le texte reprend sa taille. **A+** remonte la zone juste assez pour garder la taille choisie.
 - Le bouton 📝 de la mini-barre de la photo **affiche ou retire** la zone de notes ; s'il n'y a pas encore de notes, il les **génère**. Les réponses de l'**assistant IA** ajoutées à la page arrivent elles aussi dans des zones de ce type.
 - Les anciennes notes en cartes (versions précédentes) passent dans une zone de texte au premier toucher du bouton 📝.
 - Pour **régénérer** ou **supprimer une note** : mini-barre de la photo › **I** (texte de la diapo).
@@ -741,6 +742,16 @@ Rien n'est perdu : les photos restent sur l'iPhone.
 </details>
 
 <details>
+<summary><b>Mode cours : une diapo est décalée par rapport aux autres (surlignages à côté du texte)</b></summary>
+
+C'est une diapo **libre** (collée, ou sortie de son cadre) qui a glissé, souvent sous la paume pendant l'écriture au stylet. Depuis le 14/12/2026, la main posée ne déplace plus rien (RG-175). Pour la remettre en place :
+1. Touche la diapo avec l'outil Objet, puis le bouton **Mettre dans un cadre** (icône cadre en pointillés) : elle reprend le premier cadre libre de la page.
+2. Ou maintiens-la d'un doigt et lâche-la **au centre** du cadre voulu.
+
+Ton écriture et tes surlignages restent à leur place : une fois la diapo revenue dans son cadre d'origine, ils retombent sur le texte.
+</details>
+
+<details>
 <summary><b>L'app a planté : comment aider à trouver la cause ?</b></summary>
 
 Depuis le 14/12/2026, l'app range un rapport dans **Fichiers › Sur mon iPad (ou iPhone) › Sidenotes › Diagnostics** (fichiers « Plantage … » ou « Blocage … », souvent le lendemain : iOS les livre en différé). Tu peux aussi aller dans **Réglages › Confidentialité et sécurité › Analyses et améliorations › Données d'analyse** et chercher les lignes qui commencent par « Sidenotes ». Partage le fichier : il ne contient pas tes notes.
@@ -903,6 +914,15 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 15/12/2026 — **Texte de l'IA modifiable et marges du mode diapo** (à vérifier sur iPad) :
+  - **Zones clavier du mode diapo corrigées** : quand une ligne tapée devenait plus longue que la zone de notes (le bloc en L autour d'une diapo), tout le texte glissait vers la gauche et s'écrivait **par-dessus la diapo**. Le texte reste maintenant dans sa zone, à droite puis sous la diapo, quelle que soit sa longueur. Ton texte n'était pas perdu : il réapparaît à sa place (RG-178).
+  - **Le texte de l'IA posé dans la page est du texte normal** (*Poser les notes dans la page*, *Poser dans la page*, notes posées sous une photo) : plus de symboles `**` quand tu écris dedans, plus de fond coloré. Avec l'outil Texte, tu le corriges, le complètes ou l'effaces comme n'importe quel texte. Les zones posées avant deviennent du texte normal dès que tu les touches avec l'outil Texte, sans perdre un mot. Si l'IA refait les notes d'une photo, une zone que tu as modifiée n'est jamais écrasée (RG-176).
+  - **Mode diapo : le texte va presque jusqu'au bord de la page.** Sur les pages de cours, une zone de texte se pose, se déplace et s'élargit jusqu'à 4 pt du bord (au lieu de 20 pt), et son texte ne rapetisse plus à 40 pt du bas. Les pages ordinaires et les zones déjà posées que tu ne touches pas ne changent pas (RG-177).
+
+- 14/12/2026 — **Plantage du moteur Metal et diapos déplacées par la main** (à vérifier sur iPad) :
+  - **Plantage corrigé (moteur Metal 4)** : l'app pouvait s'arrêter net quelques secondes après une photo ou un défilement, quand iPadOS libérait en arrière-plan l'image du fluo. Aucune donnée n'était perdue ; c'est le rapport de plantage que tu as envoyé qui a permis de trouver la cause (RG-174). Le moteur Normal n'était pas concerné.
+  - **La paume ne déplace plus les diapos** : pendant que tu écris, surlignes ou gommes au stylet, la main posée sur une diapo ne la fait plus glisser (ni n'ouvre le menu Coller). Si une diapo était déjà « tenue » par la paume, elle reprend sa place exacte dès que le stylet touche l'écran. Pour déplacer une diapo au doigt, lève le stylet un court instant (moins d'une seconde) avant (RG-175).
 
 - 14/12/2026 — **Corrections suite à tes retours** (à vérifier sur iPad/iPhone) :
   - **Mode diapo** : après avoir ajouté des pages, la photo suivante continue **à la suite de la dernière diapo** au lieu d'aller sur la nouvelle page (RG-157). Le **volet IA reste fermé** au démarrage du cours (RG-155).

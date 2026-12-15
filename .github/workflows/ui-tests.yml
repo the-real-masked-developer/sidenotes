@@ -22,6 +22,7 @@ on:
       - 'tests/vectors/**'
       - 'scripts/*ui_test_shards.py'
       - 'scripts/test_editor_boundaries.py'
+      - 'scripts/test_source_guards.py'
       - 'scripts/render_app_icons.swift'
       - 'docs/design/approved/knowledge-flow-palettes.json'
   workflow_dispatch:
@@ -49,6 +50,7 @@ jobs:
           set -euo pipefail
           python3 -m unittest discover -s scripts -p 'test_ui_test_shards.py'
           python3 -m unittest discover -s scripts -p 'test_editor_boundaries.py'
+          python3 -m unittest discover -s scripts -p 'test_source_guards.py'
           matrix=$(python3 scripts/ui_test_shards.py plan)
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 

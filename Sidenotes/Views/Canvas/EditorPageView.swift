@@ -154,7 +154,8 @@ struct EditorPageView: View {
                                onDragging: { model.setObjectDrag($0) },
                                pageWidth: model.slide(pageID)?.pageWidth ?? PageMetrics.width,
                                pageHeight: model.slide(pageID)?.pageMinHeight ?? PageMetrics.minHeight,
-                               handleScale: 1 / max(model.viewZoom, 0.05))
+                               handleScale: 1 / max(model.viewZoom, 0.05),
+                               lecturePage: model.slide(pageID)?.lecture != nil)
                     .allowsHitTesting(model.selection(on: pageID) == nil)
                 }
             }

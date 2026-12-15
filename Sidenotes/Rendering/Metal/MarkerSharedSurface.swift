@@ -59,12 +59,11 @@ final class MarkerSharedSurface {
     /// ni de copie explicite du buffer ; CoreGraphics/SwiftUI peuvent en
     /// interne convertir l'image pour l'affichage.
     func image() -> CGImage? {
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-        let owner = Unmanaged.passRetained(storage)
-        guard let provider = CGDataProvider(dataInfo: owner.toOpaque(), data: storage.buffer.contents(),
-                                            size: rowBytes * height, releaseData: { info, _, _ in
-            if let info { Unmanaged<Storage>.fromOpaque(info).release() }
-        }) else { owner.release(); return nil }
+        // RG-174 : rappel de libération formé hors acteur (RenderBox libère
+        // l'image sur un fil d'arrière-plan).
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = RetainedImageProvider.make(owner: storage, bytes: storage.buffer.contents(),
+                                                        size: rowBytes * height) else { return nil }
         guard let image = CGImage(width: width, height: height, bitsPerComponent: 16,
                                   bitsPerPixel: 64, bytesPerRow: rowBytes, space: space,
                                   bitmapInfo: Self.bitmap, provider: provider, decode: nil,

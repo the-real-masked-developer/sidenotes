@@ -19,6 +19,7 @@ on:
       - 'scripts/release_metadata.py'
       - 'scripts/test_release_metadata.py'
       - 'scripts/test_editor_boundaries.py'
+      - 'scripts/test_source_guards.py'
       - 'scripts/release_gate.py'
       - 'scripts/test_release_gate.py'
       - 'tests/QualityChecks/**'
@@ -60,6 +61,8 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_release_gate.py'
       - name: Vérifier les frontières des domaines de l'éditeur
         run: python3 -m unittest discover -s scripts -p 'test_editor_boundaries.py'
+      - name: Vérifier les rappels système hors fil principal (RG-174)
+        run: python3 -m unittest discover -s scripts -p 'test_source_guards.py'
 
       - name: Sélectionner la toolchain Apple stable
         run: bash scripts/select_apple_toolchain.sh
