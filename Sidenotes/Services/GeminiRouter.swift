@@ -1,8 +1,7 @@
 import Foundation
 
 /// Choix automatique entre Gemini Flash et Flash-Lite selon la complexité de la tâche,
-/// pour préserver le quota gratuit (≈ 20 requêtes/jour en Flash, ≈ 500 en Flash-Lite, relevés d'octobre 2026)
-/// sans dégrader la qualité pédagogique.
+/// pour économiser les requêtes du projet. Les plafonds Google varient selon le modèle, le projet et la période.
 @MainActor
 enum GeminiRouter {
     enum Mode: String, CaseIterable, Identifiable {
@@ -20,7 +19,6 @@ enum GeminiRouter {
 
     enum Tier: String { case lite, flash
         var label: String { self == .lite ? "Flash-Lite" : "Flash" }
-        var dailyBudget: Int { self == .lite ? 500 : 20 }
     }
 
     /// Ce que l'IA doit faire (sert à estimer la complexité).
@@ -39,7 +37,7 @@ enum GeminiRouter {
 
     static let modeKey = "geminiRouting"
     static let githubFallbackKey = "gemini.allowGitHubFallback"
-    static var allowsGitHubFallback: Bool { UserDefaults.standard.bool(forKey: githubFallbackKey) }
+    // La clé de préférence historique reste lisible ; l'ancien service GitHub Models n'est plus un secours.
     static var mode: Mode { Mode(rawValue: UserDefaults.standard.string(forKey: modeKey) ?? "") ?? .auto }
 
     // MARK: Complexité
@@ -57,19 +55,29 @@ enum GeminiRouter {
         return text.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).hasSuffix("?") }
     }
 
+    // Heuristiques locales, non des limites du fournisseur.
+    static let denseSlideLength = 2_500
+    static let flashSoftTarget = 18
+
     static func needs(_ job: Job) -> (Tier, String) {
         switch job {
         case .sideNotes(let text):
             if hasDiagram(text) { return (.flash, "schéma détecté") }
             if hasExercise(text) { return (.flash, "exercice à corriger") }
+            if text.count > denseSlideLength { return (.flash, "diapo dense") }
             return (.lite, "diapo textuelle")
         case .action(let kind, let text, let question):
             switch kind {
-            case .describe: return hasDiagram(text) ? (.flash, "schéma à décrire") : (.lite, "description simple")
+            case .describe:
+                return hasDiagram(text) || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? (.flash, "visuel à analyser") : (.lite, "description simple")
+            case .complements, .substitutes:
+                return hasDiagram(text) || hasExercise(text) || text.count > denseSlideLength
+                    ? (.flash, "explication approfondie") : (.lite, "tâche textuelle")
             case .question:
                 let q = (question ?? "").lowercased()
-                let deep = ["pourquoi", "why", "démontr", "calcul", "compar", "mécanisme", "mechanism"].contains { q.contains($0) }
-                return deep || q.count > 220 ? (.flash, "question de raisonnement") : (.lite, "question simple")
+                let deep = ["pourquoi", "why", "démontr", "calcul", "compar", "mécanisme", "mechanism", "pathogen", "physiopath", "case study", "cas clinique", "diagnostic", "raisonnement"].contains { q.contains($0) }
+                return deep || q.count > 220 || hasDiagram(text) || text.count > 8_000 ? (.flash, "question de raisonnement") : (.lite, "question simple")
             default: return (.lite, "tâche textuelle")
             }
         case .flashcards(let length, let count):
@@ -77,22 +85,26 @@ enum GeminiRouter {
         }
     }
 
-    // MARK: Modèles (les plus récents du catalogue, sinon alias « -latest » de Google)
+    // MARK: Modèles — texte/vision stables avec offre Free Tier vérifiée le 15/12/2026
 
-    static func model(for tier: Tier) -> String {
-        let list = ModelCatalog.shared.list(.gemini, .text).map(\.id)
-            .filter { !$0.contains("preview") && !$0.contains("exp") && !$0.contains("image") }
-        let pick: String?
-        switch tier {
-        case .lite: pick = list.first { $0.contains("flash-lite") }
-        case .flash: pick = list.first { $0.contains("flash") && !$0.contains("lite") }
-        }
-        return pick ?? (tier == .lite ? "gemini-flash-lite-latest" : "gemini-flash-latest")
+    /// Une liste du catalogue ne prouve ni le tarif ni le quota de la clé. Ne pas choisir automatiquement
+    /// un modèle expérimental, image, audio ou payant uniquement en fonction de son nom.
+    static func fallbacks(for tier: Tier) -> [String] {
+        tier == .lite ? ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
+                      : ["gemini-3.8-flash", "gemini-3.6-flash"]
     }
 
-    static func fallbacks(for tier: Tier) -> [String] {
-        tier == .lite ? ["gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"]
-                      : ["gemini-flash-latest", "gemini-2.5-flash", "gemini-2.0-flash"]
+    static func preferredModel(for tier: Tier, available: [String]) -> String {
+        let known = fallbacks(for: tier)
+        return known.first { available.contains($0) } ?? known[0]
+    }
+
+    static func model(for tier: Tier) -> String {
+        preferredModel(for: tier, available: ModelCatalog.shared.list(.gemini, .text).map(\.id))
+    }
+
+    static func isCoolingDown(_ choice: Choice) -> Bool {
+        choice.tier.map { exhausted($0) } ?? false
     }
 
     // MARK: Choix
@@ -106,8 +118,8 @@ enum GeminiRouter {
             return Choice(model: m, tier: nil, reason: "modèle choisi")
         case .auto:
             let (tier, reason) = needs(job)
-            if tier == .flash, exhausted(.flash) || used(.flash) >= Tier.flash.dailyBudget - 2 {
-                return Choice(model: model(for: .lite), tier: .lite, reason: "\(reason), quota Flash du jour préservé")
+            if tier == .flash, !exhausted(.lite), exhausted(.flash) || used(.flash) >= flashSoftTarget {
+                return Choice(model: model(for: .lite), tier: .lite, reason: "\(reason), réserve Flash locale")
             }
             if tier == .lite, exhausted(.lite), !exhausted(.flash) {
                 return Choice(model: model(for: .flash), tier: .flash, reason: "limite Flash-Lite temporaire")
@@ -149,8 +161,8 @@ enum GeminiRouter {
         UserDefaults.standard.set(Date.now.addingTimeInterval(60), forKey: "gemini.cooldown.\(tier.rawValue)")
     }
 
-    /// « Aujourd'hui : Flash 7/~20 · Flash-Lite 43/~500 »
+    /// Compteurs des réponses réussies sur cet appareil, pas le quota du projet.
     static var usageSummary: String {
-        "Aujourd'hui : Flash \(used(.flash))/~\(Tier.flash.dailyBudget) · Flash-Lite \(used(.lite))/~\(Tier.lite.dailyBudget)"
+        "Réponses sur cet appareil aujourd'hui : Flash \(used(.flash)) · Flash-Lite \(used(.lite)). Quotas réels : Google AI Studio."
     }
 }

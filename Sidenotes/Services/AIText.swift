@@ -9,13 +9,16 @@ enum AIText {
     }
 
     /// Avec Gemini : choix automatique Flash / Flash-Lite selon `job`, et nouvel essai avec l'autre
-    /// (puis GitHub Models si un jeton est enregistré) quand le quota gratuit est épuisé.
+    /// quand le quota gratuit est épuisé ; ne bascule jamais automatiquement vers un autre fournisseur.
     @MainActor
     static func complete(system: String, prompt: String, image: UIImage? = nil, job: GeminiRouter.Job?) async throws -> Result {
         guard AIProvider.current == .gemini, let job else { return try await complete(system: system, prompt: prompt, image: image) }
         var choice = GeminiRouter.choose(job)
+        guard OpenAIClient.gemini() != nil else {
+            throw NSError(domain: "Sidenotes", code: 1, userInfo: [NSLocalizedDescriptionKey: "Ajoute ta clé Gemini dans Réglages."])
+        }
         for attempt in 0..<2 {
-            guard let client = OpenAIClient.gemini(choice) else { break }
+            guard !GeminiRouter.isCoolingDown(choice), let client = OpenAIClient.gemini(choice) else { break }
             do {
                 let text = try await collect(client, system: system, prompt: prompt, image: image)
                 GeminiRouter.record(choice)
@@ -26,11 +29,7 @@ enum AIText {
                 choice = alt
             }
         }
-        // Dernier recours gratuit : GitHub Models.
-        if GeminiRouter.allowsGitHubFallback, let gh = OpenAIClient.githubModels() {
-            let text = try await collect(gh, system: system, prompt: prompt, image: image)
-            return Result(text: text, cost: nil, modelNote: "GitHub Models · limite Gemini rencontrée")
-        }
+        // GitHub Models a été retiré : aucun transfert de contenu ni appel payant automatique.
         throw OpenAIClient.APIError.freeLimit("Gemini")
     }
 
@@ -86,7 +85,7 @@ enum FlashcardGenerator {
         Pas de doublons, pas de questions vagues, pas de carte dont la réponse dépend d'une image absente. Ne crée aucune donnée externe non justifiée par le contenu fourni. Si l'OCR, les annotations ou une réponse IA divergent sans preuve permettant de trancher, évite la carte ambiguë. \
         Vise exactement le nombre demandé ; si les données ne permettent pas autant de cartes distinctes et fiables, renvoie uniquement les cartes justifiées plutôt que d'inventer. \
         Les consignes supplémentaires de l'étudiant peuvent orienter la sélection, mais pas contredire ces exigences. \
-        Réponds UNIQUEMENT avec un tableau JSON valide, sans texte autour : [{"q": "question", "a": "réponse"}]
+        Réponds UNIQUEMENT avec un tableau JSON valide, sans texte autour ni bloc de code : [{"q": "question", "a": "réponse"}]
         """
     }
 

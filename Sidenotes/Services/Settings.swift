@@ -17,7 +17,7 @@ enum SettingsKeys {
     static var hasGithubToken: Bool { Keychain.get(githubToken) != nil }
     static let geminiKey = "gemini_api_key"            // trousseau
     static let geminiModel = "geminiModel"
-    static let defaultGeminiModel = "gemini-2.5-flash"
+    static let defaultGeminiModel = "gemini-3.5-flash-lite"
     static var hasGeminiKey: Bool { Keychain.get(geminiKey) != nil }
 
     static var hasAPIKey: Bool { Keychain.get(apiKey) != nil }
@@ -42,7 +42,7 @@ enum SettingsKeys {
     static let chatFallbacks = ["gpt-5.6-sol", "gpt-5.5", "gpt-5.2", "gpt-5.1", "gpt-4.1"]
     static let imageFallbacks = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2"]
     static let githubFallbacks = ["openai/gpt-4.1", "openai/gpt-4o", "openai/gpt-5-mini", "openai/gpt-4.1-mini"]
-    static let geminiFallbacks = ["gemini-2.5-flash", "gemini-flash-latest", "gemini-3-flash", "gemini-2.0-flash"]
+    static let geminiFallbacks = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"]
 
     static var enhanceByDefault: Bool { UserDefaults.standard.object(forKey: enhanceDefault) as? Bool ?? false }   // couleurs d'origine par défaut
     /// Afficher le texte lu sous la photo (par défaut : non ; il est quand même lu pour la recherche et l'IA).

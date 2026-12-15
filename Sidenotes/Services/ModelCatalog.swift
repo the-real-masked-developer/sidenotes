@@ -201,7 +201,7 @@ final class ModelCatalog {
         switch (m.provider, m.kind) {
         case (.openai, .text): return "Payant · " + Pricing.short(Pricing.estimateText) + " / action (indicatif)"
         case (.openai, .image): return "Payant · " + Pricing.short(Pricing.estimateImage) + " / image (indicatif)"
-        case (.gemini, .text): return "Gratuit (quota Google)"
+        case (.gemini, .text): return "Selon modèle et projet · voir quota Google"
         case (.gemini, .image): return "Souvent payant chez Google · prix sur ai.google.dev"
         case (.github, _): return "Gratuit (quota GitHub)"
         }

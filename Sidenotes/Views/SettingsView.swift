@@ -22,7 +22,6 @@ struct SettingsView: View {
     @State private var hasGithub = SettingsKeys.hasGithubToken
     @AppStorage(SettingsKeys.geminiModel) private var geminiModel = SettingsKeys.defaultGeminiModel
     @AppStorage(GeminiRouter.modeKey) private var geminiRouting = GeminiRouter.Mode.auto.rawValue
-    @AppStorage(GeminiRouter.githubFallbackKey) private var allowGitHubFallback = false
     @State private var geminiKey = ""
     @State private var hasGemini = SettingsKeys.hasGeminiKey
     @AppStorage(SettingsKeys.imageProvider) private var imageProvider = "openai"
@@ -221,7 +220,7 @@ struct SettingsView: View {
                     case .github:
                         Text("Gratuit. Modèles OpenAI via GitHub, avec un nombre de requêtes limité par jour. Réponses en direct. Pas de génération d'images (payant, via une clé API optionnelle).")
                     case .gemini:
-                        Text("Gratuit avec le quota de Google (quelques centaines de requêtes par jour selon le modèle). Réponses en direct, lit les images. Pas de génération d'images. En formule gratuite, Google peut utiliser tes contenus pour améliorer ses modèles.")
+                        Text("Gratuit dans les limites du projet Google AI Studio non facturé et des modèles éligibles. Réponses en direct, lecture des images. La génération d’images est distincte. En formule gratuite, Google peut utiliser tes contenus pour améliorer ses modèles selon ses conditions.")
                     case .shortcut:
                         Text("Inclus dans ton abonnement ChatGPT, via un raccourci iOS. Les réponses arrivent d'un bloc. Pas de génération d'images (payant, via une clé API optionnelle).")
                     case .api:
@@ -274,7 +273,7 @@ struct SettingsView: View {
                             .padding(.vertical, 4)
                         }
                     } header: {
-                        Text("GitHub Models (gratuit)")
+                        Text("GitHub Models (ancien service retiré)")
                     } footer: {
                         Text("Le jeton est stocké dans le trousseau de l'appareil. Modèle par défaut : \(SettingsKeys.defaultGithubModel) (lit les images). Si la limite du jour est atteinte, l'app te le dit : réessaie plus tard ou change de mode.")
                     }
@@ -310,10 +309,9 @@ struct SettingsView: View {
                             ModelPickerRow(label: "Modèle", provider: .gemini, kind: .text, selection: $geminiModel)
                         }
                         Text(GeminiRouter.usageSummary).font(.footnote).foregroundStyle(.secondary)
-                        Toggle("Autoriser GitHub Models en secours", isOn: $allowGitHubFallback)
-                        Text("Si activé, le texte et la photo peuvent être envoyés à GitHub Models en cas de limite Gemini. Un jeton GitHub est nécessaire.").font(.footnote).foregroundStyle(.secondary)
+                        Text("En cas de limite Gemini, l'app reste chez Google. L'ancien secours GitHub Models est retiré ; aucun basculement payant automatique.").font(.footnote).foregroundStyle(.secondary)
                         if geminiRouting == GeminiRouter.Mode.auto.rawValue {
-                            Text("**Flash** pour les schémas, les exercices à corriger, les questions de raisonnement et les gros paquets de flashcards ; **Flash-Lite** pour le reste. Les 2 dernières requêtes Flash du jour sont gardées en réserve, et si une limite est rencontrée, l'app réessaie avec l'autre modèle. GitHub Models est utilisé uniquement avec ton autorisation.")
+                            Text("**Flash-Lite** pour la majorité des diapos ; **Flash** pour les schémas, exercices, diapos denses et questions complexes. Réserve Flash locale indicative ; en cas de limite, un seul essai avec l'autre gamme disponible. Vérifie les quotas de ton projet dans Google AI Studio.")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         DisclosureGroup("Obtenir une clé gratuite (1 minute)") {
@@ -449,7 +447,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Notes en marge (IA)")
                 } footer: {
-                    Text("Une seule requête IA par photo, quel que soit le nombre de notes. Avec Gemini gratuit, préfère un modèle « Flash-Lite » (≈ 500 requêtes/jour) au modèle « Flash » (≈ 20/jour). Les notes ne sont pas créées automatiquement en mode « Compte ChatGPT » (ça ferait sortir de l'app à chaque photo) : génère-les depuis la photo.")
+                    Text("Une seule requête IA par photo, quel que soit le nombre de notes (hors reprise sur erreur). Le mode Gemini Automatique privilégie Flash-Lite ; les quotas dépendent du projet Google. Les notes ne sont pas créées automatiquement en mode « Compte ChatGPT » (ça ferait sortir de l'app à chaque photo) : génère-les depuis la photo.")
                 }
 
                 CostSection()
@@ -545,7 +543,7 @@ private struct CostSection: View {
 
     var body: some View {
         Section {
-            comparison("GitHub Models", text: "Gratuit (limité par jour)", images: "Non disponible")
+            comparison("GitHub Models (ancien)", text: "Service retiré", images: "Non disponible")
             comparison("Google Gemini", text: "Gratuit (quota Google)", images: "Non disponible")
             comparison("Compte ChatGPT", text: "Inclus dans l'abonnement", images: "Non disponible")
             comparison("API OpenAI", text: Pricing.format(Pricing.estimateText) + " / action",

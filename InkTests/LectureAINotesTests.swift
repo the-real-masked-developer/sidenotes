@@ -144,4 +144,20 @@ final class LectureAINotesTests: XCTestCase {
         XCTAssertEqual(AIPrompts.slideEvidence(displayed: "", ocr: "\n "), "")
     }
 
+    @MainActor
+    func testAIGeminiFreeTierRoutingAndPortableContracts() {
+        XCTAssertEqual(GeminiRouter.preferredModel(for: .lite, available: []), "gemini-3.5-flash-lite")
+        XCTAssertEqual(GeminiRouter.preferredModel(for: .flash, available: []), "gemini-3.8-flash")
+        XCTAssertEqual(GeminiRouter.preferredModel(for: .lite, available: ["gemini-3.1-flash-lite"]), "gemini-3.1-flash-lite")
+        XCTAssertEqual(GeminiRouter.preferredModel(for: .flash, available: ["gemini-4-carbon", "gemini-3.8-flash-tts", "gemini-3.6-flash"]), "gemini-3.6-flash")
+        XCTAssertEqual(GeminiRouter.needs(.sideNotes(slideText: "Cellules épithéliales")).0, .lite)
+        XCTAssertEqual(GeminiRouter.needs(.sideNotes(slideText: String(repeating: "α", count: 2600))).0, .flash)
+        XCTAssertEqual(GeminiRouter.needs(.sideNotes(slideText: "Exercise: calculate the dose")).0, .flash)
+        XCTAssertEqual(GeminiRouter.needs(.action(.question, slideText: "", question: "Pourquoi cette vasodilatation ?")).0, .flash)
+        XCTAssertEqual(GeminiRouter.needs(.action(.describe, slideText: "", question: nil)).0, .flash)
+        XCTAssertEqual(GeminiRouter.needs(.flashcards(contentLength: 3000, count: 12)).0, .lite)
+        XCTAssertTrue(SideNotes.prompt(slideText: "Source", kinds: [.complement]).contains("objet JSON valide"))
+        XCTAssertTrue(FlashcardGenerator.system.contains("tableau JSON valide"))
+    }
+
 }

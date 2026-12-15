@@ -393,8 +393,13 @@ final class ReviewModel: Identifiable {
                 aiError = "Ajoute ta clé Gemini dans Réglages pour utiliser Google Gemini (gratuit)."
                 return
             }
-            geminiChoice = GeminiRouter.choose(.action(kind, slideText: text, question: question))
-            apiClient = OpenAIClient.gemini(geminiChoice!)
+            let choice = GeminiRouter.choose(.action(kind, slideText: ocrText.isEmpty ? text : ocrText, question: question))
+            guard !GeminiRouter.isCoolingDown(choice) else {
+                aiError = OpenAIClient.APIError.freeLimit("Gemini").localizedDescription
+                return
+            }
+            geminiChoice = choice
+            apiClient = OpenAIClient.gemini(choice)
         case .api:
             guard let c = client() else { return }
             apiClient = c
@@ -427,10 +432,10 @@ final class ReviewModel: Identifiable {
                                 if GeminiRouter.mode == .auto { update(id) { $0.modelNote = c.note } }
                             }
                             break
-                        } catch OpenAIClient.APIError.freeLimit where geminiChoice != nil && attempt == 0 {
+                        } catch OpenAIClient.APIError.freeLimit where geminiChoice != nil {
                             // Quota Gemini épuisé pour ce modèle : on réessaie avec l'autre.
                             GeminiRouter.markExhausted(geminiChoice!)
-                            guard let alt = GeminiRouter.alternative(to: geminiChoice!), let c = OpenAIClient.gemini(alt) else {
+                            guard attempt == 0, let alt = GeminiRouter.alternative(to: geminiChoice!), let c = OpenAIClient.gemini(alt) else {
                                 throw OpenAIClient.APIError.freeLimit("Gemini")
                             }
                             geminiChoice = alt
