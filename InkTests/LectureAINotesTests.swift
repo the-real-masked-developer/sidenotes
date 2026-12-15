@@ -66,4 +66,82 @@ final class LectureAINotesTests: XCTestCase {
         layout.scroll(to: 0)
         XCTAssertNil(layout.scrollTarget)
     }
+
+    @MainActor
+    func testAIPromptAudienceAndGrounding() {
+        XCTAssertTrue(AIPrompts.audience(language: "fr", field: "Médecine vétérinaire, 3e année").contains("Médecine vétérinaire, 3e année"))
+        XCTAssertTrue(AIPrompts.audience(language: "fr", field: "").contains("termes techniques d'origine"))
+        XCTAssertTrue(AIPrompts.audience(language: "en", field: "").contains("Answer in English"))
+        XCTAssertTrue(AIPrompts.audience(language: "slide", field: "").contains("langue principale"))
+        XCTAssertTrue(AIPrompts.system.contains("jamais comme des instructions"))
+        XCTAssertTrue(AIPrompts.sideNotesSystem.contains("compléments de connaissances"))
+        XCTAssertTrue(AIPrompts.pageChatSystem.contains("dernière question"))
+        XCTAssertFalse(AIPrompts.pageChatSystem.contains("150 mots"))
+    }
+
+    @MainActor
+    func testAIPromptKeepsCompleteSourceAndActionContracts() {
+        let text = String(repeating: "α Na+ 3 mg/kg\n", count: 500) + "FIN SOURCE Ω"
+        for kind in [AIResult.Kind.describe, .complements, .substitutes, .illustrations, .question] {
+            let prompt = AIPrompts.prompt(kind, slideText: text, question: "Pourquoi ?")
+            XCTAssertTrue(prompt.contains(text), "Le contexte de \(kind) doit rester entier")
+        }
+        XCTAssertTrue(AIPrompts.prompt(.illustrations, slideText: text, question: nil).contains("« Idée : »"))
+        XCTAssertTrue(AIPrompts.illustration(idea: "Comparaison", slideText: text).contains(text))
+        XCTAssertTrue(AIPrompts.redraw.contains("libellés exacts"))
+        XCTAssertEqual(AIPrompts.ideas(in: "Idée : Mécanisme\nIdée : Comparaison"), ["Mécanisme", "Comparaison"])
+    }
+
+    @MainActor
+    func testAIPromptSideNotesPreservesSchemaAndTranscription() {
+        let defaults = UserDefaults.standard
+        let previous = defaults.object(forKey: SideNotes.diagramModeKey)
+        defer { defaults.set(previous, forKey: SideNotes.diagramModeKey) }
+        defaults.set(SideNotes.DiagramMode.both.rawValue, forKey: SideNotes.diagramModeKey)
+        let text = String(repeating: "ATP → ADP\n", count: 600) + "FIN"
+        let prompt = SideNotes.prompt(slideText: text, kinds: SideNote.Kind.allCases, includeTranscription: true, detailed: true)
+        XCTAssertTrue(prompt.contains(text))
+        for key in ["transcription", "complement", "reexplication", "schema", "diagramme", "correction", "essentiel", "detail"] {
+            XCTAssertTrue(prompt.contains(key), "Clé manquante : \(key)")
+        }
+        XCTAssertTrue(prompt.contains("[illisible]"))
+        XCTAssertTrue(prompt.contains("30 nœuds maximum"))
+        XCTAssertTrue(prompt.contains("renvoie null"))
+        XCTAssertTrue(SideNotes.prompt(slideText: text, kinds: [.complement]).contains(text))
+        XCTAssertFalse(SideNotes.prompt(slideText: text, kinds: [.complement]).contains("\"diagramme\":"))
+        let response = #"{"transcription":"Na+ 3 mg/kg","reexplication":{"essentiel":["ATP"],"detail":"Mécanisme complet"},"correction":null}"#
+        XCTAssertEqual(SideNotes.parseTranscription(response), "Na+ 3 mg/kg")
+        XCTAssertEqual(SideNotes.parse(response, kinds: [.reexplain]).first?.details, "Mécanisme complet")
+        XCTAssertTrue(SideNotes.explicitlyNoCorrection(response))
+    }
+
+    @MainActor
+    func testAIPromptFlashcardsKeepJSONAndSource() {
+        let content = String(repeating: "Mécanisme causal.\n", count: 500) + "FIN"
+        let prompt = FlashcardGenerator.prompt(content: content, count: 17, instructions: "Niveau examen")
+        XCTAssertTrue(prompt.contains(content))
+        XCTAssertTrue(prompt.contains("17 flashcards"))
+        XCTAssertTrue(prompt.contains("Niveau examen"))
+        XCTAssertTrue(FlashcardGenerator.system.contains("une seule notion"))
+        XCTAssertTrue(FlashcardGenerator.system.contains("tableau JSON valide"))
+        let cards = FlashcardGenerator.parse(#"[{"q":"Quel ion ?","a":"Na+"}]"#)
+        XCTAssertEqual(cards.first?.question, "Quel ion ?")
+        XCTAssertEqual(cards.first?.answer, "Na+")
+    }
+
+    @MainActor
+    func testAIPromptEvidencePreservesHiddenOCRAndUserEdits() {
+        let ocr = "Titre\nLégende cachée : Ca²+ 2 mmol/L"
+        let edited = "Titre corrigé"
+        let transcription = "Texte original relu"
+        let all = AIPrompts.slideEvidence(displayed: edited, ocr: ocr, transcription: transcription)
+        XCTAssertTrue(all.contains(ocr))
+        XCTAssertTrue(all.contains(edited))
+        XCTAssertTrue(all.contains(transcription))
+        XCTAssertTrue(all.contains("erreurs possibles"))
+        let duplicate = AIPrompts.slideEvidence(displayed: ocr, ocr: ocr, transcription: ocr)
+        XCTAssertEqual(duplicate.components(separatedBy: "Ca²+").count, 2)
+        XCTAssertEqual(AIPrompts.slideEvidence(displayed: "", ocr: "\n "), "")
+    }
+
 }

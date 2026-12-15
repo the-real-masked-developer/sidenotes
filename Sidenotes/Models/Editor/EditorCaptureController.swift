@@ -101,8 +101,9 @@ final class EditorCaptureController {
         defer { finishChat(page: page) }
         let history = messages.suffix(9).dropLast().map { ($0.role == .user ? "Étudiant : " : "Assistant : ") + $0.text }
             .joined(separator: "\n")
-        let prompt = "Contenu de la diapo :\n\(context.isEmpty ? "(pas de texte reconnu)" : context)\n\n"
-            + (history.isEmpty ? "" : "Conversation précédente :\n\(history)\n\n") + "Question : \(question)"
+        let prompt = AIPrompts.sourceContext(context.isEmpty ? "(pas de texte reconnu)" : context, label: "Contenu de la page")
+            + (history.isEmpty ? "" : AIPrompts.sourceContext(history, label: "Conversation précédente"))
+            + "Dernière question de l'étudiant : \(question)"
         do {
             let result = try await AIText.complete(system: system, prompt: prompt, image: image,
                                                    job: .action(.question, slideText: context, question: question))

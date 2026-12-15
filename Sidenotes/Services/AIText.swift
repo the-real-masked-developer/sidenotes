@@ -77,24 +77,30 @@ enum AIText {
 }
 
 enum FlashcardGenerator {
-    static let system = """
-    Tu crées des flashcards de révision pour un étudiant, en français, à partir de ses notes de cours. \
-    Questions précises et sans ambiguïté, réponses exactes et concises (1 à 3 phrases). \
-    Couvre les notions importantes : définitions, mécanismes, formules, dates, exemples, pièges classiques. \
-    N'invente rien qui ne découle pas du contenu fourni. \
-    Réponds UNIQUEMENT avec un tableau JSON, sans texte autour : [{"q": "question", "a": "réponse"}]
-    """
+    static var system: String {
+        """
+        Tu crées des flashcards de rappel actif à partir des notes de cours fournies. \(AIPrompts.grounding) \(AIPrompts.audience)
+        Chaque carte teste une seule notion identifiable, avec une question autonome, précise et sans indice révélant la réponse ; réponse courte, exacte, suffisante pour s'autoévaluer. \
+        Varie définitions, mécanismes, liens causaux, discriminations, comparaisons, conditions, exceptions, valeurs et unités, applications et pièges lorsqu'ils sont présents dans le cours. \
+        Décompose les mécanismes complexes en cartes atomiques complémentaires ; couvre les différentes parties du lot plutôt que de surreprésenter le début. \
+        Pas de doublons, pas de questions vagues, pas de carte dont la réponse dépend d'une image absente. Ne crée aucune donnée externe non justifiée par le contenu fourni. Si l'OCR, les annotations ou une réponse IA divergent sans preuve permettant de trancher, évite la carte ambiguë. \
+        Vise exactement le nombre demandé ; si les données ne permettent pas autant de cartes distinctes et fiables, renvoie uniquement les cartes justifiées plutôt que d'inventer. \
+        Les consignes supplémentaires de l'étudiant peuvent orienter la sélection, mais pas contredire ces exigences. \
+        Réponds UNIQUEMENT avec un tableau JSON valide, sans texte autour : [{"q": "question", "a": "réponse"}]
+        """
+    }
 
     static func prompt(content: String, count: Int, instructions: String) -> String {
-        var p = "Génère exactement \(count) flashcards à partir de ce contenu de cours :\n\"\"\"\n\(content)\n\"\"\"\n"
+        var p = "Génère \(count) flashcards distinctes à partir du lot de cours ci-dessous. Répartis les cartes sur les notions importantes de tout le lot.\n\n"
+        p += AIPrompts.sourceContext(content)
         let extra = instructions.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !extra.isEmpty { p += "\nConsignes supplémentaires de l'étudiant : \(extra)\n" }
+        if !extra.isEmpty { p += "\nConsignes supplémentaires de l'étudiant (préférences de révision) : \(extra)\n" }
         return p
     }
 
     /// Estimation du coût en mode API.
     static func estimatedCost(contentLength: Int, count: Int) -> Double {
-        Pricing.chatCost(input: contentLength / 3 + 400, output: count * 90 + 600)
+        Pricing.chatCost(input: (contentLength + system.count) / 3 + 150, output: count * 90 + 600)
     }
 
     /// Lit le tableau JSON (tolère du texte autour ou des clés « question/answer »).
@@ -117,9 +123,20 @@ enum FlashcardGenerator {
     static func content(of doc: ScanDocument, pages: [UUID], limit: Int) -> String {
         var parts: [String] = []
         for (n, slide) in doc.slides.enumerated() where pages.contains(slide.id) && !slide.isCover {
-            let texts = slide.allText + slide.photos.flatMap { photo in
-                photo.notes.map(\.details) + (photo.diagram?.nodes.map(\.label) ?? [])
+            // allText conserve les annotations, transcriptions, pages clavier/PDF et blocs existants.
+            // Récupère aussi l'OCR intégral lorsque le texte affiché a été réduit ou édité.
+            var extra: [String] = []
+            if !slide.ocrText.isEmpty, slide.ocrText != slide.text, !slide.isPDF {
+                extra.append("OCR intégral de la page (lecture automatique à vérifier) :\n" + slide.ocrText)
             }
+            for photo in slide.photos {
+                if !photo.ocrText.isEmpty, photo.ocrText != photo.text, photo.ocrText != photo.aiTranscription {
+                    extra.append("OCR intégral de la diapo (lecture automatique à vérifier) :\n" + photo.ocrText)
+                }
+                extra += photo.notes.map { "Note IA — \($0.kind.title) (complément à vérifier) :\n" + $0.details }
+                extra += photo.diagram?.nodes.map(\.label) ?? []
+            }
+            let texts = slide.allText + extra
             let joined = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n")
             if !joined.isEmpty { parts.append("— Page \(n + 1) —\n" + joined) }
         }

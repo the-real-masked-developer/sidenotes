@@ -647,12 +647,7 @@ final class NotebookEditorModel {
 
     var chatBusy: Set<UUID> { captureState.chatBusy }
 
-    static let chatSystem = """
-    Tu es l'assistant pédagogique de Sidenotes. Un étudiant suit un cours et te pose une question sur la diapo \
-    affichée. Réponds en français, clairement et simplement, en t'appuyant d'abord sur le contenu de la diapo. \
-    Sois concis (moins de 150 mots, sauf si on te demande plus). Mets les mots-clés en **gras**. \
-    Si la diapo ne permet pas de répondre, dis-le puis réponds avec tes connaissances.
-    """
+    static var chatSystem: String { AIPrompts.pageChatSystem }
 
     typealias CompanionNudge = EditorCompanionNudge
     /// Bulle du compagnon (nil : pas de bulle).

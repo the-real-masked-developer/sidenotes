@@ -403,7 +403,7 @@ final class ReviewModel: Identifiable {
         let result = AIResult(kind: kind, title: AIPrompts.title(kind, question: question))
         aiResults.insert(result, at: 0)
         let id = result.id
-        let prompt = AIPrompts.prompt(kind, slideText: text, question: question)
+        let prompt = AIPrompts.prompt(kind, slideText: AIPrompts.slideEvidence(displayed: text, ocr: ocrText), question: question)
         let image = cropped
         Task {
             do {
@@ -457,7 +457,7 @@ final class ReviewModel: Identifiable {
         let result = AIResult(kind: .image, title: "Illustration : \(idea)")
         aiResults.insert(result, at: 0)
         let id = result.id
-        let prompt = AIPrompts.illustration(idea: idea, slideText: text)
+        let prompt = AIPrompts.illustration(idea: idea, slideText: AIPrompts.slideEvidence(displayed: text, ocr: ocrText))
         Task {
             do {
                 let r = try await client.generateImage(prompt: prompt)

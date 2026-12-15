@@ -13,9 +13,11 @@ extension NotebookEditorModel {
         guard let s = slide(page) else { return "" }
         var parts: [String] = []
         for p in pagePhotos[page] ?? s.photos {
-            let t = p.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !t.isEmpty { parts.append(t) }
-            for n in p.notes { parts.append("\(n.kind.title) : " + AIMarkdown.plain(n.text)) }
+            let evidence = AIPrompts.slideEvidence(displayed: p.text, ocr: p.ocrText, transcription: p.aiTranscription)
+            if !evidence.isEmpty { parts.append(evidence) }
+            for n in p.notes {
+                parts.append("Note IA — \(n.kind.title) (à vérifier) : " + AIMarkdown.plain(n.text + "\n" + n.details))
+            }
         }
         let pdf = s.ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.isPDF, !pdf.isEmpty { parts.append(pdf) }
