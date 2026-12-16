@@ -57,7 +57,8 @@ jobs:
   build-tests:
     needs: plan
     runs-on: xcode-27
-    timeout-minutes: 25
+    # CI-10 : le délai compte aussi l'attente d'une machine Mac.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,7 +123,8 @@ jobs:
     runs-on: xcode-27
     # CI-05 : suites UI de cinq méthodes max, budget incluant boot et artefacts.
     # Les assertions et délais des scénarios individuels restent inchangés.
-    timeout-minutes: ${{ matrix.group == 'encre-rendu' && 30 || 40 }}
+    # CI-10 : + attente d'une machine Mac (les groupes étaient annulés sans avoir tourné).
+    timeout-minutes: ${{ matrix.group == 'encre-rendu' && 60 || 75 }}
     strategy:
       fail-fast: false
       max-parallel: 4

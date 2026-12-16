@@ -82,7 +82,7 @@ enum SlideVisibility {
     /// (1 = règle d'origine ; nil = trop masqué pour conclure). Plus grande des mesures de
     /// luminance, couleur et détails fins. `floor` : seuil de décision, calcul écourté au-delà.
     static func score(_ a: [UInt8], maskA: [UInt8]?, _ b: [UInt8], maskB: [UInt8]?,
-                      floor: Double = 0, unmeasurableColor: Double = .infinity) -> Double? {
+                      floor: Double = 0, unmeasurableColor: Double = 0) -> Double? {
         guard SlideChange.valid(a), SlideChange.valid(b), a.count == b.count else { return nil }
         let ma = normalized(maskA), mb = normalized(maskB)
         guard ma != nil || mb != nil else { return SlideChange.score(a, b, floor: floor) }
@@ -365,9 +365,7 @@ struct SlideCaptureEngine: Sendable {
         for radius in [nearPersonRadius, nearPersonRadius / 2, nearPersonRadius / 4] where radius > 0 {
             let ma = a.mask.map { SlideVisibility.dilated($0, radius: radius) }
             let mb = b.mask.map { SlideVisibility.dilated($0, radius: radius) }
-            // Couleur non mesurable sur cette zone réduite : elle ne compte pas (luminance et détails décident).
-            if let value = SlideVisibility.score(a.signature, maskA: ma, b.signature, maskB: mb, floor: floor,
-                                                 unmeasurableColor: 0) {
+            if let value = SlideVisibility.score(a.signature, maskA: ma, b.signature, maskB: mb, floor: floor) {
                 return value
             }
         }

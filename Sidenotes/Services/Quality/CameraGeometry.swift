@@ -167,10 +167,11 @@ enum CourseColorEvidence {
 
     /// RG-180 : mesure continue (1 = règle d'origine), minimum sur les translations d'une cellule.
     /// `floor` : arrêt dès que le minimum passe dessous (même coût que la décision d'origine).
-    /// Aucune translation assez visible : changement non exclu (`.infinity`), comme avant ;
-    /// `unmeasurable` permet à un appelant (RG-181, zone loin des personnes) de l'ignorer.
+    /// RG-182 : aucune translation assez visible (diapo cachée à plus de la moitié) : la couleur
+    /// ne compte pas (0) ; luminance et détails décident. Avant, elle valait « différent » et
+    /// bloquait toute décision (ni nouvelle diapo confirmée, ni recherche d'une vue dégagée).
     static func score(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]? = nil, maskB: [UInt8]? = nil,
-                      floor: Double = 0, unmeasurable: Double = .infinity) -> Double {
+                      floor: Double = 0, unmeasurable: Double = 0) -> Double {
         let n = SlideChange.count
         guard SlideChange.hasColor(a), SlideChange.hasColor(b),
               maskA.map({ $0.count == n }) ?? true, maskB.map({ $0.count == n }) ?? true else { return 0 }

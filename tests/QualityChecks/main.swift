@@ -2388,3 +2388,27 @@ func captureBurstChecks() {
     print("PASS: RG-181 no capture bursts with a partly unmasked person in front, real slides still captured (\(shots) clichés en 90 s)")
 }
 captureBurstChecks()
+
+// RG-182 : diapo cachée à plus de la moitié (35 à 50 % visible) : la décision n'est plus bloquée.
+func halfHiddenChecks() {
+    let a = CourseSimSlide.make(id: 1, lines: 5), b = CourseSimSlide.make(id: 2, lines: 6)
+    var rng = CourseSimRNG(state: 11)
+    var renderer = CourseSimRenderer(seed: 11)
+    let clean = renderer.render(.init(slide: a), rng: &rng).signature
+    let big = CourseSimPerson(x: 46, width: 56, height: 62)
+    let hiddenA = renderer.render(.init(slide: a, person: big), rng: &rng)
+    let hiddenB = renderer.render(.init(slide: b, person: big), rng: &rng)
+    let visible = 1 - SlideVisibility.occludedFraction(SlideVisibility.normalized(hiddenA.mask))
+    require(visible >= SlideVisibility.minimumVisible && visible < 0.5, "RG-182 : scène cachée entre 50 et 65 % (\(visible))")
+    require(SlideVisibility.compare(clean, maskA: nil, hiddenA.signature, maskB: hiddenA.mask) == .same,
+            "RG-182 : même diapo cachée à plus de la moitié = même diapo (couleur non mesurable ignorée)")
+    require(SlideVisibility.compare(clean, maskA: nil, hiddenB.signature, maskB: hiddenB.mask) == .different,
+            "RG-182 : nouvelle diapo détectée même cachée à plus de la moitié")
+    require(SlideVisibility.compare(hiddenB.signature, maskA: hiddenB.mask, renderer.render(.init(slide: b, person: big), rng: &rng).signature,
+                                    maskB: hiddenB.mask) == .same, "RG-182 : deux vues successives concordent (la confirmation peut aboutir)")
+    let course = runCourseSimulation(duration: 60) { t in .init(slide: t < 15 ? a : b, person: t >= 10 && t < 45 ? big : nil) }
+    require(course.deliveredSlides() == [1, 2] && course.delivered.last?.usable == true,
+            "RG-182 : nouvelle diapo cachée à plus de la moitié : secours pris puis vue dégagée (\(course.delivered))")
+    print("PASS: RG-182 half-hidden slide no longer blocks capture decisions")
+}
+halfHiddenChecks()

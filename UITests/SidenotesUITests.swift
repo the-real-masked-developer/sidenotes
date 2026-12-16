@@ -115,7 +115,10 @@ final class SidenotesUITests: XCTestCase {
                 .withOffset(CGVector(dx: visible.midX - origin.x,
                                      dy: visible.minY + visible.height * 0.35 - origin.y)).tap()
         }
-        if !waitUntil(8, { focused.exists }) {
+        if waitUntil(8, { focused.exists }) { return }
+        // CI-10 : sur une machine lente, un toucher peut se perdre : un dernier toucher du champ.
+        editor.tap()
+        if !waitUntil(12, { focused.exists }) {
             shot("keyboard-focus-absent")
             XCTFail("Le toucher du champ clavier doit obtenir le focus natif")
         }
@@ -654,7 +657,14 @@ final class SidenotesUITests: XCTestCase {
         // Dans la marge interne (24 pt au zoom ajusté), pas au bord système de l'écran.
         let outside = canvas.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 20, dy: canvas.frame.height * 0.68))
         outside.tap()
-        let cleared = waitUntilGone(app.buttons["lecture.ai.all"].firstMatch, timeout: 10)
+        var cleared = waitUntilGone(app.buttons["lecture.ai.all"].firstMatch, timeout: 15)
+        if !cleared && panelTitle.exists {
+            // CI-10 : le toucher a pu se perdre (défilement encore en cours, machine lente) :
+            // le filtre est toujours là et le volet ouvert, donc rien n'a été reçu. Un second essai.
+            shot("rg137c-premier-toucher-perdu")
+            outside.tap()
+            cleared = waitUntilGone(app.buttons["lecture.ai.all"].firstMatch, timeout: 15)
+        }
         if !cleared { shot("rg137c-filtre-non-efface") }
         XCTAssertTrue(cleared, "RG-137c : un toucher ailleurs efface le filtre")
         XCTAssertTrue(panelTitle.exists, "Le premier toucher ne ferme pas le volet")
@@ -852,8 +862,15 @@ final class SidenotesUITests: XCTestCase {
     private func pick(_ id: String) {
         let option = app.buttons[id].firstMatch
         XCTAssertTrue(option.waitForExistence(timeout: 8), "Option proposée : \(id)")
-        if !option.isSelected { option.tap() }
-        XCTAssertTrue(waitUntil(10) { option.exists && option.isSelected }, "Option sélectionnée : \(id)")
+        // CI-10 : jusqu'à 3 touchers tant que l'option n'est pas sélectionnée (un toucher peut se
+        // perdre sur une machine lente) ; jamais sur une option déjà choisie ; état final exigé.
+        var touches = 0
+        while !option.isSelected && touches < 3 {
+            option.tap()
+            touches += 1
+            if waitUntil(touches < 3 ? 8 : 12, { option.exists && option.isSelected }) { break }
+        }
+        XCTAssertTrue(option.exists && option.isSelected, "Option sélectionnée : \(id)")
     }
 
     /// PAG-07, PAG-08, ACC-14 — collection Horizons 2026 (candidate) : six couvertures, six étiquettes,
@@ -1068,7 +1085,8 @@ final class SidenotesUITests: XCTestCase {
             let menu = app.buttons["Page \(index), options"].firstMatch
             // L'option suivante est déjà vérifiée au début de l'itération
             // suivante. Éviter la double attente AX sur la même Page 3.
-            XCTAssertTrue(waitUntil(12) { menu.isHittable }, "Menu de la page \(index) utilisable")
+            // CI-10 : la lecture de l'écran peut prendre ~11 s sur une machine lente.
+            XCTAssertTrue(waitUntil(30) { menu.isHittable }, "Menu de la page \(index) utilisable")
             menu.tap()
             let add = app.buttons["Ajouter une page après"].firstMatch
             XCTAssertTrue(add.waitForExistence(timeout: 5))

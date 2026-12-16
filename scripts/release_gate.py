@@ -24,7 +24,8 @@ def api(path):
 
 def main():
     repo, sha = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"]
-    deadline = time.monotonic() + 6900
+    # CI-10 : les campagnes peuvent attendre longtemps une machine Mac ; ne pas abandonner trop tôt.
+    deadline = time.monotonic() + 13800
     while time.monotonic() < deadline:
         if api(f"repos/{repo}/git/ref/heads/main")["object"]["sha"] != sha:
             raise SystemExit("Main a avancé : cette publication est annulée.")

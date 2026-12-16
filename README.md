@@ -33,6 +33,7 @@ Tu prends la diapo projetée en photo : elle arrive sur ta page, déjà recadré
 - **Une personne devant l'écran n'est plus prise pour une nouvelle diapo.** Quand l'image change, l'app repère la silhouette du prof ou d'un passant et ne compare que la partie visible de la diapo. Les bandes de rafraîchissement et l'écran noir entre deux diapos sont ignorés.
 - **Cliché de secours** : si une nouvelle diapo apparaît pendant que le prof la cache, une photo est prise tout de suite, puis remplacée dès que la vue se dégage vraiment (tentatives espacées et limitées pour la batterie). Si le prof ne s'écarte jamais, le secours est gardé et envoyé à la diapo suivante.
 - **Pas de rafale quand quelqu'un est devant l'écran** (RG-181) : une photo prise pour obtenir une vue plus dégagée de la diapo, ou pour la reprendre, **remplace** la précédente si elle est meilleure, sinon elle est jetée. Elle n'arrive jamais comme une nouvelle diapo dans le carnet (une seule *vue complémentaire* au plus par diapo). Quand quelqu'un est devant, une nouvelle diapo doit rester stable 2 secondes. Il en faut 10 si le changement n'apparaît que près de la personne (bras, tête ou épaule mal découpés par la détection, ombre), ou après trois photos en deux minutes. Ses mouvements ne déclenchent donc plus une photo à chaque pause. À l'inverse, **une vraie nouvelle diapo n'est jamais ratée** : sa stabilité est jugée sur la partie de l'écran loin de la personne, donc même si le prof bouge sans arrêt devant, elle est prise 2 secondes après son apparition (10 après une rafale). Pratique pour laisser tourner un cours de plusieurs heures sans surveiller. Sans personne devant, rien ne change.
+- **Diapo très cachée** (RG-182) : même cachée à plus de la moitié (il en faut au moins un tiers de visible), la diapo reste analysée sur la partie visible. Une nouvelle diapo est prise en photo de secours, puis remplacée dès que la vue se dégage.
 - **Batterie** : écran assombri → aperçu figé et caméra ralentie (5 images/s), la détection continue. L'iPhone ne se verrouille pas pendant le cours ; si l'iPhone chauffe ou si une autre app prend la caméra, Sidenotes ralentit ou attend puis reprend tout seul.
 - Le remplacement après insertion et la fusion de deux clichés authentiques sont développés mais désactivés tant que le format de carnet v7 n'est pas validé. Ils conserveront les originaux et proposeront une vue séparée en cas d'incertitude. Les carnets ordinaires ne migrent pas automatiquement.
 - Résultat sur appareil, qualité, bandes et autonomie à vérifier ; aucune garantie universelle.
@@ -940,6 +941,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 16/12/2026 — **Correction : diapo cachée à plus de la moitié** (RG-182). Quand quelqu'un cachait plus de la moitié de l'écran, la capture automatique restait bloquée : ni nouvelle diapo, ni recherche d'une vue dégagée. Elle décide maintenant avec la partie visible. Tests automatiques et compilation sur GitHub rendus plus fiables (CI-10).
 
 - 16/12/2026 — **Correction : clichés en double de la même diapo** (RG-181). Avec l'iPhone en caméra déportée et quelqu'un devant l'écran, une photo arrivait environ chaque seconde. Les photos d'amélioration remplacent désormais la précédente au lieu de s'ajouter, et un frein évite les rafales quand quelqu'un est devant. Les nouvelles diapos sont toujours prises.
 

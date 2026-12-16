@@ -38,7 +38,8 @@ concurrency:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 40
+    # CI-10 : le délai compte aussi l'attente d'une machine Mac.
+    timeout-minutes: 75
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -148,7 +149,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: [build, verify-artifact]
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     permissions:
       contents: read
       actions: read
