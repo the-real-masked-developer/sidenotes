@@ -1452,7 +1452,8 @@ struct CourseSimPerson {
     }
 }
 
-/// RG-181 : ombre portée sur l'écran (assombrit sans être dans le masque personne).
+/// RG-181 : partie de la personne que la silhouette n'a pas couverte (bras, tête, épaule) ou
+/// ombre portée : assombrit la diapo sans être dans le masque personne.
 struct CourseSimShadow {
     var x: Double, y: Double, width: Double, height: Double
     var factor: Double = 0.5
@@ -2350,7 +2351,8 @@ func captureBurstChecks() {
             !SlideCaptureEngine.isBurst([1, 2, 3], now: 130) && !SlideCaptureEngine.isBurst([5, 6, 7], now: 4),
             "RG-181 : rafale = 3 prises dans les 2 dernières minutes")
     let a = CourseSimSlide.make(id: 1, lines: 5), b = CourseSimSlide.make(id: 2, lines: 6), c = CourseSimSlide.make(id: 3, lines: 4)
-    // Prof qui marche devant l'écran, s'arrête 4 s à chaque place ; son ombre (non masquée) le suit.
+    // Prof qui marche devant l'écran, s'arrête 4 s à chaque place ; une partie de lui n'est pas
+    // couverte par la silhouette détectée (bras, tête mal découpés, ou ombre) et le suit.
     func prof(_ t: Double) -> (CourseSimPerson, CourseSimShadow) {
         let x = [20.0, 48, 70, 34, 58][Int(t / 4) % 5]
         return (.init(x: x), .init(x: x + 10, y: 26, width: 10, height: 14))
@@ -2361,7 +2363,7 @@ func captureBurstChecks() {
     }
     let shots = shadowed.photos[1] ?? 0
     require(shadowed.deliveredSlides() == [1] && shots <= 6,
-            "RG-181 : prof et son ombre devant la même diapo : pas de rafale (\(shots) clichés en 90 s)")
+            "RG-181 : prof mal découpé devant la même diapo : pas de rafale (\(shots) clichés en 90 s, \(shadowed.deliveredSlides()))")
     // Les vraies nouvelles diapos arrivent toujours, même avec le prof et son ombre devant.
     let course = runCourseSimulation(duration: 120) { t in
         let slide = t < 40 ? a : t < 80 ? b : c
@@ -2375,6 +2377,6 @@ func captureBurstChecks() {
     // Sans personne devant : règle d'origine (2 observations), aucune attente ajoutée.
     let clean = runCourseSimulation(duration: 70) { t in .init(slide: t < 20 ? a : t < 40 ? b : c) }
     require(clean.deliveredSlides() == [1, 2, 3] && clean.totalPhotos == 3, "RG-181 : sans personne, comportement inchangé")
-    print("PASS: RG-181 no capture bursts with a person and shadow in front, real slides still captured (\(shots) clichés en 90 s)")
+    print("PASS: RG-181 no capture bursts with a partly unmasked person in front, real slides still captured (\(shots) clichés en 90 s)")
 }
 captureBurstChecks()

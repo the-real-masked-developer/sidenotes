@@ -235,6 +235,9 @@ struct SlideCaptureEngine: Sendable {
     /// Rafale : au moins `burstShots` nouvelles diapos prises en `burstWindow` secondes.
     static let burstShots = 3
     static let burstWindow: Double = 120
+    /// Zone autour d'une personne où un changement peut venir d'elle (ombre portée, bras) :
+    /// un changement seulement là exige `burstHold` secondes de vue stable.
+    static let nearPersonRadius = 12
 
     private struct Reference: Sendable {
         var signature: [UInt8]
@@ -352,7 +355,23 @@ struct SlideCaptureEngine: Sendable {
             SlideVisibility.occludedFraction(current.mask) > Self.clearOcclusion
         guard occluded else { return true }
         let held = time - (candidateSince ?? time)
-        return held >= (Self.isBurst(recentShots, now: time) ? Self.burstHold : Self.occludedHold)
+        let hold = Self.isBurst(recentShots, now: time) || changeOnlyNearPeople(current) ? Self.burstHold : Self.occludedHold
+        return held >= hold
+    }
+
+    /// RG-181 : le changement par rapport à la dernière photo disparaît-il quand on écarte aussi une
+    /// large zone autour des personnes ? Alors il peut venir d'elles (ombre, bras), pas de la diapo.
+    private func changeOnlyNearPeople(_ current: Reference) -> Bool {
+        guard let reference else { return false }
+        func widened(_ mask: [UInt8]?) -> [UInt8]? {
+            mask.map { SlideVisibility.dilated($0, radius: Self.nearPersonRadius) }
+        }
+        let limit = Self.validThreshold(threshold)
+        guard let far = SlideVisibility.score(reference.signature, maskA: widened(reference.mask),
+                                              current.signature, maskB: widened(current.mask), floor: limit) else {
+            return true   // presque tout est près d'une personne : aucune preuve d'une nouvelle diapo
+        }
+        return far < limit
     }
 
     /// Au moins `burstShots` prises de nouvelles diapos dans les `burstWindow` dernières secondes.
