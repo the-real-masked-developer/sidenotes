@@ -178,7 +178,7 @@ final class EnergyRecorder {
 
     // MARK: - Mesures système
 
-    private static var screen: UIScreen? {
+    static var screen: UIScreen? {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
     }
 
@@ -203,7 +203,7 @@ final class EnergyRecorder {
         return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
     }
 
-    private static var deviceName: String {
+    static var deviceName: String {
         var system = utsname()
         uname(&system)
         let machine = withUnsafeBytes(of: &system.machine) { raw in
@@ -212,7 +212,7 @@ final class EnergyRecorder {
         return machine.isEmpty ? UIDevice.current.model : machine
     }
 
-    private static var appVersion: String {
+    static var appVersion: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"

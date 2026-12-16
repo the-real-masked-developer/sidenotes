@@ -614,7 +614,7 @@ Les réglages sont rangés en **onglets** en haut de l'écran :
 | Onglet | Contenu |
 |---|---|
 | **Photo** | Flash, capture automatique, retouche de l'image, **accès à la galerie**, placement des diapos |
-| **Pages** | Valeurs de départ des nouveaux carnets : papier, écriture au clavier (police, taille), moteur graphique, **mesure d'énergie** |
+| **Pages** | Valeurs de départ des nouveaux carnets : papier, écriture au clavier (police, taille), moteur graphique, **mesure d'énergie**, **autotest du rendu** |
 | **IA** | Fournisseur (Gemini par défaut), clés, notes en marge, images, coûts |
 | **Données** | Emplacement de la bibliothèque (iCloud Drive), sauvegardes, **partage avec ton PC** (Wi-Fi, appareils jumelés) |
 | **App** | **Compagnon** (afficher ou masquer, bulles), mises à jour, icône, thème |
@@ -639,6 +639,29 @@ Pour savoir quel moteur graphique use le moins ta batterie, l'app peut se mesure
 | Relevés toutes les 10 s | Le détail, à ouvrir dans un tableur (séparateur « ; ») |
 
 Le rapport signale ce qui fausse la comparaison : iPad en charge, luminosité changée, moteur changé, arrêt anticipé, passage en arrière-plan. La mesure elle-même ne coûte presque rien (un relevé toutes les 10 s).
+
+### 🩺 Autotest du rendu (vérifier le moteur Metal sur ton iPad)
+
+Les tests automatiques sur GitHub tournent sur un iPad **simulé**, qui ne sait pas exécuter le moteur Metal. L'autotest vérifie donc, **sur la carte graphique de ton iPad**, ce que GitHub ne peut pas vérifier :
+
+1. **Réglages › Pages › Autotest du rendu** › **Lancer l'autotest**.
+2. Garde l'app ouverte environ 30 s (une barre indique la vérification en cours).
+3. Lis le résumé (par exemple « 22 réussis · 0 échec »), puis **Partager le rapport d'autotest** pour l'envoyer à ChatGPT ou Claude.
+
+| Ce qui est vérifié | Comment |
+|---|---|
+| **Repos** | Pendant 3 s sans rien toucher, l'app ne doit rien demander à la carte graphique (sinon elle use la batterie pour rien) |
+| **Trait en direct** | Le trait dessiné par la carte graphique est comparé pixel par pixel à un calcul de référence fait par le processeur, en cours de geste et à la fin |
+| **Surligneur, gomme, lasso, cache des pages, miniatures** | 20 vérifications précises (couleurs exactes, ordre des couches, mode sombre, mémoire libérée, aucun travail en double) |
+| **Temps mesurés** | Temps d'une image du trait en direct (le budget est de 8,33 ms à 120 images/s) et d'une page surlignée, avec la carte graphique et avec le processeur |
+
+Bon à savoir :
+
+- L'autotest dessine **uniquement des images de test** : tes carnets ne sont ni lus ni modifiés, et le rapport ne contient ni tes notes ni tes images.
+- Il fonctionne quel que soit le moteur choisi (Normal ou Metal) : il teste directement les pièces du moteur Metal.
+- Il n'est pas disponible pendant une mesure d'énergie (il fausserait les relevés).
+- Un **échec** n'abîme rien : envoie simplement le rapport, il indique la vérification et la ligne en cause.
+- Le rapport est aussi dans **Fichiers › Sur mon iPad › Sidenotes › Autotests du rendu**.
 
 ---
 
@@ -941,6 +964,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 16/12/2026 — **Autotest du rendu** (Réglages › Pages) : en 30 s, l'app vérifie sur la carte graphique de ton iPad le moteur Metal (trait en direct comparé pixel par pixel à un calcul de référence, surligneur, gomme, lasso, cache des pages, miniatures, repos sans travail inutile) et mesure quelques temps. Le rapport se partage en un geste. Ces vérifications ne pouvaient pas tourner sur GitHub, faute de vraie carte graphique.
 
 - 16/12/2026 — **Correction : diapo cachée à plus de la moitié** (RG-182). Quand quelqu'un cachait plus de la moitié de l'écran, la capture automatique restait bloquée : ni nouvelle diapo, ni recherche d'une vue dégagée. Elle décide maintenant avec la partie visible. Tests automatiques et compilation sur GitHub rendus plus fiables (CI-10).
 

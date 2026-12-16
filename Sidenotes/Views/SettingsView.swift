@@ -63,7 +63,10 @@ struct SettingsView: View {
                     ExperimentalMetalSettingsSection()
                 }
                 #endif
-                if tab == .pages { EnergyMeasurementSection() }
+                if tab == .pages {
+                    EnergyMeasurementSection()
+                    RenderSelfTestSection()
+                }
                 if tab == .pages { KeyboardWritingSection() }
                 if tab == .pages { PhotoTextSection() }
                 if tab == .app {

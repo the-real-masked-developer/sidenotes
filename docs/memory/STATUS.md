@@ -3,6 +3,14 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## Autotest du rendu (NRJ-03, AUTO-37) — 16/12/2026, Claude, branche `claude/autotest-metal`
+- Demande : faire tourner sur l'iPad (sans Mac) ce que la CI ne voit pas. Réglages › Pages › Autotest du rendu → rapport texte partageable (Documents/Autotests du rendu).
+- `Sidenotes/Rendering/Metal/RenderSelfTestCases.swift` (appareil seulement) : les 20 tests physiques de `Metal4RenderingTests` convertis (XCTAssert → `need/check/checkEqual/checkNear`), + GPU-01 (pixels du trait en direct vs `LiveStrokeReference`, réplique processeur du noyau `sidenotes_live_stroke`) + temps (trait 240 images, page surlignée 1024 px Metal vs CoreGraphics). Délai 30 s par vérification ; arrêt si l'app quitte le premier plan.
+- `InkTests/Metal4RenderingTests.swift` : blocs appareil remplacés par `runDeviceCheck("ID")` (une seule copie, compilée par l'IPA ; ces corps n'avaient jamais été compilés pour appareil).
+- `Float16` évité (absent de Mac Catalyst x86_64) : `RenderSelfTestHalf`.
+- ⏳ Compilation appareil à confirmer par l'IPA (code jamais compilé auparavant) ; 📱 premier rapport de l'utilisateur à analyser (un échec peut venir d'un ancien test devenu faux, pas forcément d'un défaut du moteur).
+- ❓ Demande suivante de l'utilisateur : mesure d'énergie automatique (même écriture rejouée en Normal puis en Metal, sans toucher l'iPad).
+
 ## RG-182 et CI-10 — défauts connus corrigés (16/12/2026, Claude)
 - Demande : « corrige les défauts connus, même ceux sans lien avec ton code ».
 - RG-182 (produit) : `CourseColorEvidence.score` — aucune translation avec ≥ 50 % de cases mesurables (diapo cachée entre 50 et 65 %) donnait `.infinity` (« différent ») → comparaison et confirmation bloquées ; désormais `unmeasurable: 0` par défaut (luminance et détails décident). AUTO-36.
