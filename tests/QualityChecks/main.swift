@@ -2412,3 +2412,84 @@ func halfHiddenChecks() {
     print("PASS: RG-182 half-hidden slide no longer blocks capture decisions")
 }
 halfHiddenChecks()
+
+// MARK: - Autotest du rendu (AUTO-37) : outils de vérification, rapport, référence du trait
+
+enum SelfTestProbe: RenderSelfTestSuite {}
+
+func renderSelfTestChecks() {
+    func message(_ body: () throws -> Void) -> String? {
+        do { try body(); return nil } catch let failure as RenderSelfTestFailure { return failure.message } catch { return "autre" }
+    }
+    // Vérifications : succès silencieux, échec lisible.
+    require(message { _ = try SelfTestProbe.need(Optional(3), "x") } == nil, "AUTO-37 : need présent")
+    require(message { _ = try SelfTestProbe.need(Optional<Int>.none, "texture") } == "absent : texture", "AUTO-37 : need absent")
+    require(message { try SelfTestProbe.check(false, "a > b") } == "faux : a > b", "AUTO-37 : check")
+    require(message { try SelfTestProbe.checkEqual(3, 4, "n") } == "n : obtenu 3, attendu 4", "AUTO-37 : égalité")
+    let pixels = message { try SelfTestProbe.checkEqual([UInt8](repeating: 0, count: 100) + [7], [UInt8](repeating: 0, count: 101), "tuile") }
+    require(pixels == "tuile : 1 écart(s) sur 101, premier à l'indice 100 : 7 au lieu de 0", "AUTO-37 : premier écart d'un tableau")
+    require(message { try SelfTestProbe.checkEqual([1, 2], [1, 2, 3], "t") } == "t : 2 valeurs au lieu de 3", "AUTO-37 : tailles")
+    require(message { try SelfTestProbe.checkNear(0.501, 0.5, accuracy: 0.002, "v") } == nil, "AUTO-37 : tolérance")
+    require(message { try SelfTestProbe.checkNear(Double.nan, 0.5, accuracy: 1, "v") } != nil, "AUTO-37 : NaN refusé")
+
+    // Rapport.
+    let ok = RenderSelfTestResult(id: "A", title: "a", outcome: .passed, milliseconds: 12, detail: "écart max 1/255")
+    let ko = RenderSelfTestResult(id: "B", title: "b", outcome: .failed("faux : x (ligne 42)"), milliseconds: 3)
+    let skip = RenderSelfTestResult(id: "C", title: "c", outcome: .skipped("Metal 4 indisponible sur cet appareil"), milliseconds: 0)
+    require(RenderSelfTestReport.headline([ok, ok, ko, skip]) == "2 réussis · 1 échec · 1 ignoré", "AUTO-37 : résumé")
+    require(RenderSelfTestReport.headline([ok]) == "1 réussi · 0 échec", "AUTO-37 : résumé sans ignoré")
+    require(RenderSelfTestReport.verdict([ok, ko]).hasPrefix("1 problème"), "AUTO-37 : verdict échec")
+    require(RenderSelfTestReport.verdict([ok]) == "Tout est conforme.", "AUTO-37 : verdict conforme")
+    require(RenderSelfTestReport.verdict([skip]) == "Rien n'a pu être vérifié sur cet appareil.", "AUTO-37 : verdict sans vérification")
+    let s = RenderSelfTestReport.summarize((1...20).map(Double.init), budget: 15)!
+    require(s.count == 20 && s.median == 10 && s.p95 == 19 && s.max == 20 && s.mean == 10.5 && s.overBudget == 0.25, "AUTO-37 : temps")
+    require(RenderSelfTestReport.summarize([.nan, -1], budget: nil) == nil, "AUTO-37 : temps invalides")
+    let info = RenderSelfTestInfo(start: Date(timeIntervalSince1970: 0), device: "iPad16,3", system: "iPadOS 26.2",
+                                  appVersion: "1.0 (370)", engine: "Metal 4 (expérimental)", energyProfile: "Équilibré",
+                                  gpu: "Apple M4 GPU", metal4: true, maxFPS: 120, thermalStart: 0, thermalEnd: 1, lowPower: false)
+    let text = RenderSelfTestReport.text(info: info, results: [ok, ko, skip],
+                                         timings: [RenderSelfTestTiming(name: "Trait", samples: [2, 4, 10], budget: 8.33, note: "n")],
+                                         end: Date(timeIntervalSince1970: 31))
+    require(text.contains("  OK      A · a (12 ms) · écart max 1/255"), "AUTO-37 : ligne réussie")
+    require(text.contains("  ÉCHEC   B · b (3 ms)\n          faux : x (ligne 42)"), "AUTO-37 : ligne en échec avec le message")
+    require(text.contains("  IGNORÉ  C · c : Metal 4 indisponible"), "AUTO-37 : ligne ignorée")
+    require(text.contains("budget 8,33 dépassé 33 %") && text.contains("durée 31 s"), "AUTO-37 : temps et durée")
+    require(text.contains("ni tes notes ni tes images"), "AUTO-37 : aucune donnée personnelle")
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+    require(RenderSelfTestReport.fileName(start: Date(timeIntervalSince1970: 0), calendar: utc) == "autotest-rendu-1970-01-01-0000.txt", "AUTO-37 : nom de fichier")
+
+    // Demi-flottants (textures RGBA16F) sans Float16.
+    for (value, bits) in [(Float(0), UInt16(0)), (0.25, 0x3400), (0.5, 0x3800), (0.75, 0x3A00), (1, 0x3C00), (-2, 0xC000), (65504, 0x7BFF)] {
+        require(RenderSelfTestHalf.bits(value) == bits && RenderSelfTestHalf.value(bits) == value, "AUTO-37 : demi-flottant \(value)")
+    }
+    require(abs(RenderSelfTestHalf.value(RenderSelfTestHalf.bits(0.3)) - 0.3) < 0.0005, "AUTO-37 : arrondi demi-flottant")
+    require(RenderSelfTestHalf.value(0x0001) > 0 && RenderSelfTestHalf.value(0x7C00) == .infinity, "AUTO-37 : sous-normal et infini")
+
+    // Référence processeur du trait en direct (réplique du noyau Metal).
+    let line = LiveStrokeReference.Segment(ax: 10, ay: 10, ra: 3, bx: 30, by: 10, rb: 3)
+    require(LiveStrokeReference.coverage(20, 10, line) == 1, "AUTO-37 : centre couvert")
+    require(LiveStrokeReference.coverage(20, 20, line) == 0, "AUTO-37 : loin, vide")
+    require(abs(LiveStrokeReference.coverage(20, 13, line) - 0.5) < 0.01, "AUTO-37 : bord à moitié couvert")
+    require(abs(LiveStrokeReference.distance(33, 10, line)) < 1e-5, "AUTO-37 : bout arrondi")
+    let dot = LiveStrokeReference.Segment(ax: 5, ay: 5, ra: 2, bx: 5, by: 5, rb: 2)
+    require(abs(LiveStrokeReference.distance(8, 5, dot) - 1) < 1e-5, "AUTO-37 : point isolé")
+    let cone = LiveStrokeReference.Segment(ax: 0, ay: 0, ra: 1, bx: 1, by: 0, rb: 5)
+    require(abs(LiveStrokeReference.distance(1, 6, cone) - 1) < 1e-5, "AUTO-37 : grand disque englobant")
+    let chain = LiveStrokeReference.polyline(settled: [(x: 1, y: 1, r: 1), (x: 5, y: 1, r: 2)], tail: [(x: 9, y: 1, r: 1)])
+    require(chain.count == 3 && chain[0] == .init(ax: 1, ay: 1, ra: 1, bx: 1, by: 1, rb: 1)
+            && chain[2] == .init(ax: 5, ay: 1, ra: 2, bx: 9, by: 1, rb: 1), "AUTO-37 : segments comme LiveStrokePlan sans lissage")
+    let tile = LiveStrokeReference.raster(originX: 0, originY: 0, width: 40, height: 20, segments: [line])
+    require(tile[10 * 40 + 20] == 255 && tile[0] == 0 && tile[10 * 40 + 20] == tile[9 * 40 + 20], "AUTO-37 : raster")
+    require(tile[7 * 40 + 20] == tile[12 * 40 + 20], "AUTO-37 : raster symétrique")
+    let shifted = LiveStrokeReference.raster(originX: 20, originY: 0, width: 20, height: 20, segments: [line])
+    var sameShift = true
+    for y in 0..<20 {
+        for x in 0..<20 where shifted[y * 20 + x] != tile[y * 40 + 20 + x] { sameShift = false }
+    }
+    require(sameShift, "AUTO-37 : tuile décalée identique")
+    let comparison: (maxDifference: Int, beyondOne: Int)? = LiveStrokeReference.compare([10, 20, 30], [10, 21, 33])
+    require(comparison?.maxDifference == 3 && comparison?.beyondOne == 1, "AUTO-37 : comparaison")
+    require(LiveStrokeReference.compare([1], [1, 2]) == nil, "AUTO-37 : tailles différentes")
+    print("PASS: AUTO-37 autotest du rendu : vérifications, rapport, demi-flottants, référence du trait")
+}
+renderSelfTestChecks()

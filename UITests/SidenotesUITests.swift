@@ -1155,6 +1155,26 @@ final class SidenotesUITests: XCTestCase {
                       "NRJ-01 : résumé du rapport (moteur Normal sur simulateur)")
         XCTAssertTrue(start.waitForExistence(timeout: 3), "NRJ-01 : une nouvelle mesure peut être lancée")
         shot("mesure-energie-rapport")
+
+        // AUTO-37 : autotest du rendu, juste sous la mesure (même écran, groupes CI limités à 5 tests).
+        // Sur simulateur : le contrôle « repos » tourne, la carte graphique est ignorée, le rapport est créé.
+        let selfTest = app.buttons["selftest.start"].firstMatch
+        swipes = 0
+        while !(selfTest.exists && selfTest.isHittable), swipes < 6 {
+            form.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(selfTest.waitForExistence(timeout: 5) && selfTest.isHittable, "AUTO-37 : bouton « Lancer l'autotest »")
+        selfTest.tap()
+        let selfTestShare = app.buttons["selftest.share"].firstMatch
+        XCTAssertTrue(selfTestShare.waitForExistence(timeout: 45), "AUTO-37 : rapport d'autotest partageable")
+        let selfTestHeadline = app.staticTexts["selftest.headline"].firstMatch
+        XCTAssertTrue(selfTestHeadline.waitForExistence(timeout: 5), "AUTO-37 : résumé affiché")
+        XCTAssertTrue(selfTestHeadline.label.contains("1 réussi") && selfTestHeadline.label.contains("0 échec")
+                      && selfTestHeadline.label.contains("1 ignoré"),
+                      "AUTO-37 : repos vérifié, carte graphique ignorée sur simulateur (\(selfTestHeadline.label))")
+        XCTAssertTrue(selfTest.waitForExistence(timeout: 5), "AUTO-37 : un nouvel autotest peut être lancé")
+        shot("autotest-rendu-rapport")
     }
 
     /// CAR-05 : volet des pages ; captures des réglages.
