@@ -92,7 +92,7 @@ appareils, batterie, installation Sideloadly : ces tests restent à faire sur te
 | testKeyboardFastTypingNoRollback | CLA-01, RG-13 |
 | testKeyboardOverflowKeepsEverything | CLA-05, RG-13, RG-19 (égalité exacte du texte, ordre et espaces) |
 | testDrawUndoRedo | ANN-01 (au doigt), STY-16, RG-18 |
-| testPasteTextFromOtherApp | OBJ-11 (texte) ; CI-09 : message « Texte collé » ou texte collé visible, puis texte retrouvé après réouverture |
+| testPasteTextFromOtherApp | OBJ-11 (texte) ; CI-09 : collage prouvé par le texte retrouvé après réouverture (le message transitoire est observé quand c'est possible, capture sinon) |
 | testHorizonsCollectionGallery | PAG-07, PAG-08, ACC-14, ACC-15 (collection Horizons 2026 : captures des six couvertures, des six étiquettes, d'une couverture créée et des formes de dossier) |
 | testCompanionMenu | COMP-01, COMP-02, COMP-06 |
 | testCompanionDance | COMP-09, COMP-10 (captures disco, yoga : tapis / soleil / pince, chenille dépliée / qui rampe / qui se réenroule) |
@@ -1198,3 +1198,5 @@ Cinq XCTest de prompts : `testAIPromptAudienceAndGrounding`, `testAIPromptKeepsC
 - 16/12/2026 — RG-180 (P1) et AUTO-34 : sensibilité réglable de la capture automatique avec jauge en direct et bouton *Réglage d'origine*. Aucun test retiré ; toutes les vérifications RG-143/147/152 tournent désormais sur les mesures continues (même décision au réglage d'origine).
 
 - 16/12/2026 — **CI-09** : `testPasteTextFromOtherApp` échouait deux fois de suite sur la branche RG-180 (code sans rapport) : le toucher « Coller » restait bloqué ~11 s par la vérification des alertes système de XCTest (3 s quand le test réussit), et le message transitoire « Texte collé » était reparti avant d'être cherché. Le test accepte aussi le texte collé visible dans la page ; la vérification du texte retrouvé après réouverture est inchangée. Aucun test retiré.
+
+- 16/12/2026 — **CI-09 (suite)** : sur main (`5d80b3b`), le collage a de nouveau échoué : le toucher est synthétisé à 52 s, puis XCTest attend ~9 s que l'app soit au repos ; le message « Texte collé » (6 s) est reparti avant la première recherche, et le texte collé, encore sélectionné, n'est pas exposé à l'accessibilité. Le message n'est plus bloquant ; la preuve du collage reste le texte retrouvé après réouverture du carnet (assertion inchangée, message d'échec plus précis).
