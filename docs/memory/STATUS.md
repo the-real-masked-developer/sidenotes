@@ -9,6 +9,7 @@
 - `VetGlyphArt` : pictogrammes vétérinaires en parties peintes séparément (l'ancien remplissage pair-impair global trouait les chevauchements : « taches » de la couleur du dossier), trous voulus évidés ; `GlyphMass` mesure le centre de masse (48 px, niveaux de gris) pour les trois types d'icône.
 - Maquette `collection-2026.html` alignée (mêmes règles, centrage par échantillonnage `isPointInFill`). Aperçu avant/après envoyé à l'utilisateur.
 - Suite (demande de l'utilisateur) : icône du classeur centrée sur le classeur entier (x = 50) ; **40 icônes ajoutées** à `ScienceGlyphs.all` (préfixe « sci. » conservé pour le rendu ; groupes Animaux, Lettres et langues, Histoire et société, Vie étudiante, Arts et sport ; « Ballon de foot » = `sci.football`, `sci.ballon` reste le ballon de chimie) ; référence de taille inchangée (moyenne des 50 de sciences).
+- Suite 2 : l'utilisateur voulait des **formes** en plus (pas des pictogrammes ; les 40 sont gardés) → 6 formes : `hanging` Suspendu, `accordion` Accordéon, `drawers` Tiroirs, `briefcase` Porte-documents, `elastic` Élastiques, `journal` Carnet (`FolderGeometry`, `FolderPartShape`, `FolderEditor.shapes`). **Aucun fond clair derrière une icône** (étiquette de la boîte supprimée, règle générale de l'utilisateur) ; cadre d'icône commun `FolderGeometry.glyphSize` = 30 partout, x = 50.
 - ⏳ CI à confirmer ; 📱 rendu réel (symboles Apple) à vérifier par l'utilisateur.
 
 ## Mesure d'énergie automatique (NRJ-04, AUTO-38) — 16/12/2026, Claude, branche `claude/mesure-auto` (contient l'autotest)

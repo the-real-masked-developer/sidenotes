@@ -176,7 +176,8 @@ enum Collection2026 {
     // MARK: Dossiers
 
     /// Formes de dossier ; nil ou inconnue = classique (dossier historique).
-    static let folderStyles = ["classic", "pochette", "tabs", "binder", "pebble", "box"]
+    static let folderStyles = ["classic", "pochette", "tabs", "binder", "pebble", "box",
+                               "hanging", "accordion", "drawers", "briefcase", "elastic", "journal"]
     static func folderStyle(_ raw: String?) -> String {
         guard let raw, folderStyles.contains(raw) else { return "classic" }
         return raw
@@ -196,6 +197,9 @@ enum FolderGeometry {
     struct GlyphPlace: Equatable, Sendable {
         let x: Double, y: Double, size: Double
     }
+    struct Point: Equatable, Sendable {
+        let x: Double, y: Double
+    }
 
     static let pochetteBody = Rect(x: 0, y: 0, w: 100, h: 80, r: 10)
     /// Pointe basse du rabat de la pochette (l'icône se place dessous).
@@ -212,7 +216,39 @@ enum FolderGeometry {
     static let boxLid = Rect(x: 0, y: 0, w: 100, h: 19.5, r: 4)
     static let boxBody = Rect(x: 3, y: 17, w: 94, h: 63, r: 4)
     static let boxHandle = Rect(x: 40, y: 28, w: 20, h: 7.5, r: 3.75)
-    static let boxLabel = Rect(x: 30, y: 44, w: 40, h: 26, r: 3)
+
+    // Décembre 2026 : six formes de plus.
+    /// Dossier suspendu : tringle, fond, face avant, onglet d'étiquette.
+    static let hangingRod = Rect(x: 0, y: 6, w: 100, h: 5, r: 2.5)
+    static let hangingBack = Rect(x: 4, y: 9, w: 92, h: 30, r: 6)
+    static let hangingFront = Rect(x: 4, y: 16, w: 92, h: 64, r: 6)
+    static let hangingTab = Rect(x: 12, y: 0, w: 28, h: 13, r: 3)
+    /// Trieur accordéon : corps, soufflets sur les côtés, rabat et bouton.
+    static let accordionBody = Rect(x: 0, y: 14, w: 100, h: 66, r: 8)
+    static let accordionPleats = [Rect(x: 3, y: 34, w: 1.6, h: 42, r: 0.8), Rect(x: 6.6, y: 34, w: 1.6, h: 42, r: 0.8),
+                                  Rect(x: 91.8, y: 34, w: 1.6, h: 42, r: 0.8), Rect(x: 95.4, y: 34, w: 1.6, h: 42, r: 0.8)]
+    static let accordionFlap = Rect(x: 0, y: 0, w: 100, h: 28, r: 10)
+    static let accordionButton = Rect(x: 45.5, y: 23.5, w: 9, h: 9, r: 4.5)
+    /// Meuble à deux tiroirs : caisson, façades, poignée du bas (l'icône se pose sur le tiroir du haut).
+    static let drawersCabinet = Rect(x: 0, y: 0, w: 100, h: 80, r: 6)
+    static let drawerTop = Rect(x: 5, y: 5, w: 90, h: 34, r: 3)
+    static let drawerBottom = Rect(x: 5, y: 43, w: 90, h: 32, r: 3)
+    static let drawerHandle = Rect(x: 38, y: 55, w: 24, h: 6, r: 3)
+    /// Porte-documents : poignée (anneau), corps, rabat, fermoir.
+    static let briefcaseHandle = Rect(x: 34, y: 0, w: 32, h: 16, r: 7)
+    static let briefcaseHandleHole = Rect(x: 40, y: 5, w: 20, h: 11, r: 4)
+    static let briefcaseBody = Rect(x: 0, y: 10, w: 100, h: 70, r: 8)
+    static let briefcaseFlap = Rect(x: 0, y: 10, w: 100, h: 26, r: 8)
+    static let briefcaseClasp = Rect(x: 44, y: 30, w: 12, h: 10, r: 2)
+    /// Chemise à élastiques : élastiques en diagonale, coin haut droit et coin bas gauche.
+    static let elasticBody = Rect(x: 0, y: 0, w: 100, h: 80, r: 6)
+    static let elasticBands: [[Point]] = [
+        [Point(x: 68, y: 0), Point(x: 76, y: 0), Point(x: 100, y: 24), Point(x: 100, y: 32)],
+        [Point(x: 0, y: 48), Point(x: 0, y: 56), Point(x: 24, y: 80), Point(x: 32, y: 80)]
+    ]
+    /// Carnet à élastique : couverture et élastique vertical.
+    static let journalBody = Rect(x: 0, y: 0, w: 100, h: 80, r: 8)
+    static let journalBand = Rect(x: 78, y: 0, w: 6, h: 80, r: 0)
 
     /// Emprise de chaque forme dessinée (le dossier historique est un symbole Apple, mis au même cadre).
     static func extent(_ style: String) -> Rect? {
@@ -223,6 +259,12 @@ enum FolderGeometry {
         case "binder": parts = [binderBody]
         case "pebble": parts = [pebble]
         case "box": parts = [boxLid, boxBody]
+        case "hanging": parts = [hangingRod, hangingBack, hangingFront, hangingTab]
+        case "accordion": parts = [accordionBody, accordionFlap]
+        case "drawers": parts = [drawersCabinet]
+        case "briefcase": parts = [briefcaseHandle, briefcaseBody]
+        case "elastic": parts = [elasticBody]
+        case "journal": parts = [journalBody, journalBand]
         default: return nil
         }
         let minX = parts.map(\.x).min() ?? 0, minY = parts.map(\.y).min() ?? 0
@@ -230,17 +272,26 @@ enum FolderGeometry {
         return Rect(x: minX, y: minY, w: maxX - minX, h: maxY - minY, r: 0)
     }
 
-    /// Centre et cadre de l'icône : au centre de la partie libre de chaque forme ; cadres d'origine (l'icône
-    /// y prend son encombrement commun, `GlyphFit`, sans être agrandie).
+    /// Cadre commun de l'icône sur toutes les formes (celui du dossier classique) : même taille partout.
+    static let glyphSize = 30.0
+
+    /// Centre de l'icône : au centre de la partie libre de chaque forme (sous un rabat, sous une poignée),
+    /// au milieu de la silhouette horizontalement. Jamais de fond clair derrière l'icône.
     static func glyph(_ style: String) -> GlyphPlace {
+        let y: Double
         switch style {
-        case "classic": return GlyphPlace(x: 50, y: 45, size: 30)     // corps du dossier, sous l'onglet
-        case "pochette": return GlyphPlace(x: 50, y: 59, size: 20)    // sous le rabat
-        case "tabs": return GlyphPlace(x: 50, y: tabsBody.y + tabsBody.h / 2, size: 24)
-        case "binder": return GlyphPlace(x: 50, y: 40, size: 24)      // centrée sur le classeur entier (l'œil suit la silhouette)
-        case "pebble": return GlyphPlace(x: 50, y: 40, size: 26)
-        default: return GlyphPlace(x: boxLabel.x + boxLabel.w / 2, y: boxLabel.y + boxLabel.h / 2, size: 14)   // étiquette
+        case "classic": y = 45                                       // corps du dossier, sous l'onglet
+        case "pochette": y = 59                                      // sous le rabat
+        case "tabs": y = tabsBody.y + tabsBody.h / 2
+        case "hanging": y = hangingFront.y + hangingFront.h / 2     // face avant
+        case "accordion": y = 57                                     // sous le rabat et son bouton
+        case "drawers": y = drawerTop.y + drawerTop.h / 2            // tiroir du haut
+        case "briefcase": y = 60                                     // sous le rabat et le fermoir
+        case "box": y = (boxHandle.y + boxHandle.h + 80) / 2         // sous la poignée
+        default: y = 40                                              // classeur, galet, élastiques, carnet
         }
+        return GlyphPlace(x: 50, y: y, size: glyphSize)
     }
+
 }
 

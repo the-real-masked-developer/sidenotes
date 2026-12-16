@@ -22,7 +22,9 @@ struct FolderEditor: View {
                           "clock.fill", "flag.fill", "bolt.fill", "gearshape.fill"]
     private let grid = Array(repeating: GridItem(.flexible(), spacing: 8), count: 6)
     static let shapes: [(id: String, name: String)] = [("classic", "Classique"), ("pochette", "Pochette"), ("tabs", "Onglets"),
-                                                       ("binder", "Classeur"), ("pebble", "Galet"), ("box", "Boîte")]
+                                                       ("binder", "Classeur"), ("pebble", "Galet"), ("box", "Boîte"),
+                                                       ("hanging", "Suspendu"), ("accordion", "Accordéon"), ("drawers", "Tiroirs"),
+                                                       ("briefcase", "Porte-documents"), ("elastic", "Élastiques"), ("journal", "Carnet")]
 
     /// Le dossier en cours d'édition, dans une autre forme (aperçu du sélecteur).
     private func preview(_ style: String) -> LibraryFolder {

@@ -2634,28 +2634,46 @@ func folderIconChecks() {
     let curve = ScienceGlyphs.visualBounds(ScienceGlyphs.parse("S 2 M0 10 C0 0 20 0 20 10")!)!
     require(abs(curve.minY - 1.5) < 1e-9 && curve.minX == -1, "AUTO-39 : courbe échantillonnée (pas ses points de contrôle)")
 
-    // Formes de dossier : toutes au même cadre 100 × 80 ; boîte au couvercle à peine plus large.
-    for style in ["pochette", "tabs", "binder", "pebble", "box"] {
+    // Formes de dossier (douze) : toutes au même cadre 100 × 80 ; boîte au couvercle à peine plus large.
+    require(Collection2026.folderStyles.count == 12 && Set(Collection2026.folderStyles).count == 12, "AUTO-39 : douze formes")
+    for style in Collection2026.folderStyles where style != "classic" {
         require(FolderGeometry.extent(style) == .init(x: 0, y: 0, w: 100, h: 80, r: 0), "AUTO-39 : \(style) remplit le cadre 100 × 80")
     }
     let lid = FolderGeometry.boxLid, body = FolderGeometry.boxBody
     require(lid.x == body.x - 3 && lid.maxX == body.maxX + 3, "AUTO-39 : couvercle dépassant de 3 de chaque côté")
     require(lid.w / body.w < 1.07 && lid.y == 0 && body.maxY == 80 && body.y < lid.maxY, "AUTO-39 : couvercle posé sur la boîte")
-    let handle = FolderGeometry.boxHandle, label = FolderGeometry.boxLabel
-    require(handle.x + handle.w / 2 == 50 && label.x + label.w / 2 == 50 && handle.maxY < label.y, "AUTO-39 : poignée et étiquette centrées")
-    // Place de l'icône : au centre de la partie libre, sans déborder.
+    let handle = FolderGeometry.boxHandle
+    require(handle.x + handle.w / 2 == 50, "AUTO-39 : poignée centrée")
+    // Icône : même cadre sur toutes les formes, au milieu horizontalement, dans la partie libre, sans fond.
+    for style in Collection2026.folderStyles {
+        let g = FolderGeometry.glyph(style)
+        require(g.size == FolderGeometry.glyphSize && g.x == 50 && g.y - g.size / 2 >= 0 && g.y + g.size / 2 <= 80,
+                "AUTO-39 : icône de \(style) au cadre commun, centrée, dans le cadre")
+    }
+    require(FolderGeometry.glyphSize == 30, "AUTO-39 : cadre commun = celui du dossier classique")
     let box = FolderGeometry.glyph("box")
-    require(box.x == 50 && box.y == label.y + label.h / 2 && box.size <= label.h && box.size <= label.w, "AUTO-39 : icône centrée sur l'étiquette")
+    require(box.y - box.size / 2 >= handle.maxY && box.y + box.size / 2 <= 80 - 4, "AUTO-39 : icône de la boîte sous la poignée")
     let pochette = FolderGeometry.glyph("pochette")
     require(pochette.y - pochette.size / 2 >= FolderGeometry.pochetteFlapBottom && pochette.y + pochette.size / 2 <= 80 - 4,
             "AUTO-39 : icône de la pochette sous le rabat")
     let binder = FolderGeometry.glyph("binder")
-    require(binder.x == 50 && binder.x - binder.size / 2 >= FolderGeometry.binderSpineWidth + 4,
-            "AUTO-39 : icône du classeur centrée sur le classeur, sans toucher le dos")
+    require(binder.x - binder.size / 2 >= FolderGeometry.binderSpineWidth + 4, "AUTO-39 : icône du classeur sans toucher le dos")
     let tabs = FolderGeometry.glyph("tabs")
     require(tabs.y - tabs.size / 2 >= FolderGeometry.tabsBody.y + 4, "AUTO-39 : icône des onglets dans le corps")
-    require(["classic": 30.0, "pochette": 20, "tabs": 24, "binder": 24, "pebble": 26, "box": 14].allSatisfy { FolderGeometry.glyph($0.key).size == $0.value },
-            "AUTO-39 : cadres d'icône d'origine (homogénéiser sans agrandir)")
+    let drawers = FolderGeometry.glyph("drawers"), top = FolderGeometry.drawerTop
+    require(drawers.y - drawers.size / 2 >= top.y && drawers.y + drawers.size / 2 <= top.maxY, "AUTO-39 : icône sur le tiroir du haut")
+    let accordion = FolderGeometry.glyph("accordion"), button = FolderGeometry.accordionButton
+    require(accordion.y - accordion.size / 2 >= button.maxY, "AUTO-39 : icône de l'accordéon sous le bouton")
+    let briefcase = FolderGeometry.glyph("briefcase"), clasp = FolderGeometry.briefcaseClasp
+    require(briefcase.y - briefcase.size / 2 >= clasp.maxY, "AUTO-39 : icône du porte-documents sous le fermoir")
+    let hanging = FolderGeometry.glyph("hanging"), front = FolderGeometry.hangingFront
+    require(hanging.y - hanging.size / 2 >= front.y && hanging.y + hanging.size / 2 <= front.maxY, "AUTO-39 : icône sur la face du dossier suspendu")
+    let journal = FolderGeometry.glyph("journal"), band = FolderGeometry.journalBand
+    require(journal.x + journal.size / 2 <= band.x, "AUTO-39 : icône du carnet sans toucher l'élastique")
+    let handleHole = FolderGeometry.briefcaseHandleHole, handleRing = FolderGeometry.briefcaseHandle
+    require(handleHole.x > handleRing.x && handleHole.maxX < handleRing.maxX && handleHole.y > handleRing.y, "AUTO-39 : poignée du porte-documents en anneau")
+    require(FolderGeometry.elasticBands.count == 2 && FolderGeometry.elasticBands.allSatisfy { $0.count == 4 && $0.allSatisfy { (0...100).contains($0.x) && (0...80).contains($0.y) } },
+            "AUTO-39 : élastiques dans le cadre")
     require(GlyphFit.optical == 0.74 && GlyphFit.keyline == 0.92, "AUTO-39 : référence = taille moyenne des pictogrammes de sciences")
     print("PASS: AUTO-39 icônes de dossier homogènes : encombrement commun, centrage, formes au même cadre, couvercle")
 }

@@ -242,7 +242,13 @@ struct FolderPartShape: Shape {
         case tabsBack, tabsMiddle, tabsBody
         case binderBody, binderSpine, binderRings
         case pebble, pebbleShine
-        case boxBody, boxLid, boxHandle, boxLabel
+        case boxBody, boxLid, boxHandle
+        case hangingRod, hangingBack, hangingFront, hangingTab
+        case accordionBody, accordionPleats, accordionFlap, accordionButton
+        case drawersCabinet, drawerTop, drawerBottom, drawerHandle
+        case briefcaseHandle, briefcaseBody, briefcaseFlap, briefcaseClasp
+        case elasticBody, elasticBands
+        case journalBody, journalBand
     }
     let part: Part
 
@@ -298,7 +304,41 @@ struct FolderPartShape: Shape {
         case .boxBody: return shape(FolderGeometry.boxBody)
         case .boxLid: return shape(FolderGeometry.boxLid)
         case .boxHandle: return shape(FolderGeometry.boxHandle)
-        case .boxLabel: return shape(FolderGeometry.boxLabel)
+        case .hangingRod: return shape(FolderGeometry.hangingRod)
+        case .hangingBack: return shape(FolderGeometry.hangingBack)
+        case .hangingFront: return shape(FolderGeometry.hangingFront)
+        case .hangingTab: return shape(FolderGeometry.hangingTab)
+        case .accordionBody: return shape(FolderGeometry.accordionBody)
+        case .accordionPleats:
+            var p = Path()
+            for pleat in FolderGeometry.accordionPleats { p.addPath(shape(pleat)) }
+            return p
+        case .accordionFlap: return shape(FolderGeometry.accordionFlap)
+        case .accordionButton: return shape(FolderGeometry.accordionButton)
+        case .drawersCabinet: return shape(FolderGeometry.drawersCabinet)
+        case .drawerTop: return shape(FolderGeometry.drawerTop)
+        case .drawerBottom: return shape(FolderGeometry.drawerBottom)
+        case .drawerHandle: return shape(FolderGeometry.drawerHandle)
+        case .briefcaseHandle:
+            // Anneau : à remplir en pair-impair (le trou de la poignée reste vide).
+            var p = shape(FolderGeometry.briefcaseHandle)
+            p.addPath(shape(FolderGeometry.briefcaseHandleHole))
+            return p
+        case .briefcaseBody: return shape(FolderGeometry.briefcaseBody)
+        case .briefcaseFlap: return shape(FolderGeometry.briefcaseFlap)
+        case .briefcaseClasp: return shape(FolderGeometry.briefcaseClasp)
+        case .elasticBody: return shape(FolderGeometry.elasticBody)
+        case .elasticBands:
+            var p = Path()
+            for band in FolderGeometry.elasticBands {
+                guard let first = band.first else { continue }
+                p.move(to: pt(CGFloat(first.x), CGFloat(first.y)))
+                for point in band.dropFirst() { p.addLine(to: pt(CGFloat(point.x), CGFloat(point.y))) }
+                p.closeSubpath()
+            }
+            return p
+        case .journalBody: return shape(FolderGeometry.journalBody)
+        case .journalBand: return shape(FolderGeometry.journalBand)
         }
     }
 }
@@ -314,7 +354,6 @@ struct FolderShapeIcon: View {
         LinearGradient(colors: [tone("#FFFFFF", 0.18), Color(hex: hex)], startPoint: .top, endPoint: .bottom)
     }
     private var glyphColor: Color {
-        if style == "box" { return tone("#000000", 0.3) }
         return Collection2026.folderGlyphIsDark(hex) ? tone("#000000", 0.62) : Color.white.opacity(0.95)
     }
     /// Centre et cadre de l'icône, dans le repère 100 × 80 (`FolderGeometry.glyph`).
@@ -365,11 +404,36 @@ struct FolderShapeIcon: View {
         case "pebble":
             FolderPartShape(part: .pebble).fill(fill)
             FolderPartShape(part: .pebbleShine).fill(Color.white.opacity(0.14))
+        case "hanging":
+            FolderPartShape(part: .hangingBack).fill(tone("#FFFFFF", 0.28))
+            FolderPartShape(part: .hangingRod).fill(tone("#000000", 0.35))
+            FolderPartShape(part: .hangingFront).fill(fill)
+            FolderPartShape(part: .hangingTab).fill(Color(hex: "#FBF9F4").opacity(0.92))
+        case "accordion":
+            FolderPartShape(part: .accordionBody).fill(fill)
+            FolderPartShape(part: .accordionPleats).fill(tone("#000000", 0.18))
+            FolderPartShape(part: .accordionFlap).fill(tone("#000000", 0.18))
+            FolderPartShape(part: .accordionButton).fill(Color(hex: "#FBF9F4"))
+        case "drawers":
+            FolderPartShape(part: .drawersCabinet).fill(tone("#000000", 0.25))
+            FolderPartShape(part: .drawerTop).fill(fill)
+            FolderPartShape(part: .drawerBottom).fill(fill)
+            FolderPartShape(part: .drawerHandle).fill(tone("#000000", 0.35))
+        case "briefcase":
+            FolderPartShape(part: .briefcaseHandle).fill(tone("#000000", 0.35), style: FillStyle(eoFill: true))
+            FolderPartShape(part: .briefcaseBody).fill(fill)
+            FolderPartShape(part: .briefcaseFlap).fill(tone("#000000", 0.12))
+            FolderPartShape(part: .briefcaseClasp).fill(Color(hex: "#FBF9F4"))
+        case "elastic":
+            FolderPartShape(part: .elasticBody).fill(fill)
+            FolderPartShape(part: .elasticBands).fill(tone("#000000", 0.3))
+        case "journal":
+            FolderPartShape(part: .journalBody).fill(fill)
+            FolderPartShape(part: .journalBand).fill(tone("#000000", 0.35))
         default:
             FolderPartShape(part: .boxBody).fill(fill)
             FolderPartShape(part: .boxLid).fill(tone("#000000", 0.18))
             FolderPartShape(part: .boxHandle).fill(tone("#000000", 0.35))
-            FolderPartShape(part: .boxLabel).fill(Color(hex: "#FBF9F4").opacity(0.95))
         }
     }
 
