@@ -1528,9 +1528,10 @@ struct CourseSimResult {
 }
 
 /// `timeline(t)` décrit la scène ; `segmentation` false simule l'absence de masque Vision.
-func runCourseSimulation(duration: Double, segmentation: Bool = true, seed: UInt64 = 1,
+func runCourseSimulation(duration: Double, segmentation: Bool = true, seed: UInt64 = 1, threshold: Double = 1,
                          timeline: (Double) -> CourseSimScene) -> CourseSimResult {
     var engine = SlideCaptureEngine()
+    engine.threshold = threshold
     var rng = CourseSimRNG(state: seed)
     var renderer = CourseSimRenderer(seed: seed)
     var result = CourseSimResult()
@@ -1561,7 +1562,7 @@ func runCourseSimulation(duration: Double, segmentation: Bool = true, seed: UInt
             // Même règle que le pipeline : masque seulement si la vue diffère ou pendant la recherche.
             var occlusion: [UInt8]? = nil
             if segmentation, engine.seeking ||
-                (engine.referenceSignature.map { SlideVisibility.mayHideSomeone($0, rendered.signature) } ?? !SlideVisibility.isBlank(rendered.signature)) {
+                (engine.referenceSignature.map { SlideVisibility.mayHideSomeone($0, rendered.signature, threshold: min(1, threshold)) } ?? !SlideVisibility.isBlank(rendered.signature)) {
                 occlusion = rendered.mask
                 result.segmentations += 1
             }
@@ -2220,3 +2221,109 @@ func penFluidityChecks() {
     print("PASS: RG-179 pen prediction, arc-length stabilizer, corner and loop preservation, stable fountain direction")
 }
 penFluidityChecks()
+
+// RG-180 : sensibilité réglable de la capture automatique, jauge en direct.
+func captureSensitivityChecks() {
+    // 1. Règle commune des détecteurs : mesure ≥ 1 exactement quand la règle d'origine est satisfaite.
+    var seed: UInt64 = 0x9E37_79B9
+    func next() -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % 40) }
+    for (minRegion, total, dense) in [(5, 20, 24), (4, 28, 32)] {
+        for _ in 0..<4000 {
+            let regions = (0..<(1 + next() % 12)).map { _ in next() }
+            let meaningful = regions.filter { $0 >= minRegion }
+            let rule = meaningful.reduce(0, +) >= total && (meaningful.count >= 2 || meaningful.contains { $0 >= dense })
+            require((ChangeRegions.score(regions, minRegion: minRegion, total: total, dense: dense) >= 1) == rule,
+                    "RG-180 : mesure fidèle à la règle d'origine \(regions)")
+        }
+    }
+    require(ChangeRegions.score([4, 4, 4], minRegion: 5, total: 20, dense: 24) == 0, "RG-180 : bruit isolé = 0")
+
+    // 2. Mesure et décision d'origine identiques sur les empreintes de référence (RG-143).
+    for (other, label) in [(noisy, "bruit"), (dimmed, "lumière"), (banded, "bandes"), (cursor, "curseur"), (shifted, "décalage"), (slideB, "nouvelle diapo")] {
+        let exact = SlideChange.score(slideA, other)
+        require((exact >= 1) == SlideChange.differs(slideA, other) && (SlideChange.score(slideA, other, floor: 1) >= 1) == (exact >= 1),
+                "RG-180 : décision d'origine conservée (\(label), \(exact))")
+    }
+    require(SlideChange.score(slideA, slideA) == 0 && SlideChange.score(slideA, cursor) < CaptureSensitivity.minimumThreshold,
+            "RG-180 : un petit curseur isolé ne déclenche jamais, même au plus sensible")
+
+    // 3. Curseur ↔ seuil : 50 = origine, bornes ÷6 et ×6, aller-retour niveau ↔ mesure.
+    require(CaptureSensitivity.threshold(level: 50) == 1 && CaptureSensitivity.threshold(level: .nan) == 1, "RG-180 : réglage d'origine = seuil 1")
+    require(abs(CaptureSensitivity.minimumThreshold - 1 / 6.034) < 0.01 && abs(CaptureSensitivity.maximumThreshold - 6.034) < 0.01, "RG-180 : bornes")
+    require(CaptureSensitivity.threshold(level: 5) == CaptureSensitivity.minimumThreshold && CaptureSensitivity.threshold(level: 99) == CaptureSensitivity.maximumThreshold, "RG-180 : curseur borné")
+    for level in stride(from: 20.0, through: 80.0, by: 5) {
+        require(abs((CaptureSensitivity.level(score: CaptureSensitivity.threshold(level: level)) ?? -1) - level) < 1e-9, "RG-180 : jauge et curseur sur la même échelle (\(level))")
+    }
+    require(CaptureSensitivity.level(score: nil) == nil && CaptureSensitivity.level(score: 0) == 0 && CaptureSensitivity.level(score: .infinity) == 100 &&
+            CaptureSensitivity.level(score: 1) == 50 && CaptureSensitivity.level(score: 1000) == 100, "RG-180 : jauge 0…100")
+    require(CaptureSensitivity.storedLevel(nil) == 50 && CaptureSensitivity.storedLevel(200.0) == 80 && CaptureSensitivity.storedLevel("x") == 50 &&
+            CaptureSensitivity.storedLevel(Double.nan) == 50 && CaptureSensitivity.storedLevel(35.0) == 35, "RG-180 : réglage enregistré relu sans risque")
+    require(SlideCaptureEngine.validThreshold(.nan) == 1 && SlideCaptureEngine.validThreshold(0) == 1 &&
+            SlideCaptureEngine.validThreshold(100) == CaptureSensitivity.maximumThreshold, "RG-180 : seuil du moteur borné")
+
+    // 4. Scènes simulées : mesure ≥ 1 ⇔ décision d'origine, et décision monotone selon le seuil.
+    let a = CourseSimSlide.make(id: 1, lines: 5), b = CourseSimSlide.make(id: 2, lines: 6)
+    let extended = CourseSimSlide.make(id: 1, lines: 5, extraLine: true)
+    let aPlus = CourseSimSlide(id: 11, detail: extended.detail, cb: extended.cb, cr: extended.cr)
+    var rng = CourseSimRNG(state: 7)
+    var renderer = CourseSimRenderer(seed: 7)
+    let base = renderer.render(.init(slide: a), rng: &rng).signature
+    let scenes: [(String, CourseSimScene)] = [("même diapo", .init(slide: a)), ("prof devant", .init(slide: a, person: .init(x: 20))),
+        ("bandes", .init(slide: a, bandAmplitude: 40)), ("une ligne ajoutée", .init(slide: aPlus)), ("nouvelle diapo", .init(slide: b)),
+        ("nouvelle diapo, prof devant", .init(slide: b, person: .init(x: 20)))]
+    var levels: [String] = []
+    var measured: [String: Double] = [:]
+    for (label, scene) in scenes {
+        let view = renderer.render(scene, rng: &rng)
+        let mask: [UInt8]? = scene.person == nil ? nil : view.mask
+        guard let exact = SlideVisibility.score(base, maskA: nil, view.signature, maskB: mask) else {
+            require(false, "RG-180 : scène \(label) mesurable"); return
+        }
+        measured[label] = exact
+        levels.append("\(label) \(Int(CaptureSensitivity.level(score: exact) ?? -1))")
+        require((exact >= 1) == (SlideVisibility.compare(base, maskA: nil, view.signature, maskB: mask) == .different),
+                "RG-180 : décision d'origine conservée (\(label))")
+        var previous = true
+        for level in stride(from: 20.0, through: 80.0, by: 10) {
+            let different = SlideVisibility.compare(base, maskA: nil, view.signature, maskB: mask,
+                                                    threshold: CaptureSensitivity.threshold(level: level)) == .different
+            require(previous || !different, "RG-180 : moins sensible ne déclenche jamais plus (\(label), \(level))")
+            previous = different
+        }
+    }
+    require((measured["nouvelle diapo"] ?? 0) > (measured["une ligne ajoutée"] ?? .infinity), "RG-180 : une nouvelle diapo mesure plus qu'une ligne ajoutée")
+    require((measured["même diapo"] ?? 1) < CaptureSensitivity.minimumThreshold && (measured["prof devant"] ?? 1) < CaptureSensitivity.minimumThreshold &&
+            (measured["bandes"] ?? 1) < CaptureSensitivity.minimumThreshold, "RG-180 : même diapo, prof masqué et bandes sous le seuil le plus sensible")
+
+    // 5. Moteur : seuil gardé après remise à zéro, jauge exacte, rien avant la première photo.
+    var engine = SlideCaptureEngine()
+    engine.threshold = 2
+    engine.measuring = true
+    engine.reset()
+    require(engine.threshold == 2 && engine.measuring, "RG-180 : réglage gardé après une remise à zéro")
+    _ = engine.observe(.init(time: 0, signature: base, occlusion: nil, ready: true))
+    require(engine.lastScore == nil, "RG-180 : pas de jauge avant la première photo")
+    engine.captureBegan(.firstSlide, signature: base, occlusion: nil, time: 0)
+    engine.captureEnded(success: true)
+    let viewB = renderer.render(.init(slide: b), rng: &rng).signature
+    _ = engine.observe(.init(time: 1, signature: viewB, occlusion: nil, ready: true))
+    require(engine.lastScore == SlideVisibility.score(base, maskA: nil, viewB, maskB: nil), "RG-180 : jauge = mesure exacte")
+    let hidden = renderer.render(.init(slide: b, person: .init(x: 48, width: 80, height: 62)), rng: &rng)
+    _ = engine.observe(.init(time: 2, signature: hidden.signature, occlusion: hidden.mask, ready: true))
+    require(engine.lastScore == nil && engine.lastScoreHidden, "RG-180 : diapo trop cachée signalée")
+
+    // 6. Cours simulés au plus sensible : ni prof, ni bandes ne déclenchent ; toutes les diapos arrivent.
+    let sensitive = CaptureSensitivity.minimumThreshold
+    let standing = runCourseSimulation(duration: 50, threshold: sensitive) { t in .init(slide: a, person: t >= 10 && t < 35 ? .init(x: 22) : nil) }
+    require(standing.deliveredSlides() == [1], "RG-180 : prof devant, réglage très sensible : pas de photo en trop (\(standing.deliveredSlides()))")
+    let bands = runCourseSimulation(duration: 40, threshold: sensitive) { _ in .init(slide: a, bandAmplitude: 40) }
+    require(bands.deliveredSlides() == [1], "RG-180 : bandes, réglage très sensible : pas de photo en trop")
+    let course = runCourseSimulation(duration: 70, threshold: sensitive) { t in .init(slide: t < 20 ? a : t < 40 ? b : a) }
+    require(course.deliveredSlides().count >= 2, "RG-180 : réglage très sensible : les nouvelles diapos arrivent")
+    let origin = runCourseSimulation(duration: 70) { t in .init(slide: t < 20 ? a : t < 40 ? b : a) }
+    let explicit = runCourseSimulation(duration: 70, threshold: CaptureSensitivity.threshold(level: 50)) { t in .init(slide: t < 20 ? a : t < 40 ? b : a) }
+    require(origin.deliveredSlides() == explicit.deliveredSlides() && origin.observations == explicit.observations,
+            "RG-180 : réglage d'origine identique au comportement d'avant")
+    print("PASS: RG-180 capture sensitivity (rule fidelity, gauge scale, monotonic threshold, engine, simulated courses) · niveaux : " + levels.joined(separator: ", "))
+}
+captureSensitivityChecks()

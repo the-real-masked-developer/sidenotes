@@ -162,9 +162,18 @@ struct CourseExposureProfile: Sendable {
 /// restent volontairement détectables. Deux plans chromatiques sont facultatifs.
 enum CourseColorEvidence {
     static func differs(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]? = nil, maskB: [UInt8]? = nil) -> Bool {
+        score(a, b, maskA: maskA, maskB: maskB, floor: 1) >= 1
+    }
+
+    /// RG-180 : mesure continue (1 = règle d'origine), minimum sur les translations d'une cellule.
+    /// `floor` : arrêt dès que le minimum passe dessous (même coût que la décision d'origine).
+    /// Aucune translation assez visible : changement non exclu (`.infinity`), comme avant.
+    static func score(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]? = nil, maskB: [UInt8]? = nil,
+                      floor: Double = 0) -> Double {
         let n = SlideChange.count
         guard SlideChange.hasColor(a), SlideChange.hasColor(b),
-              maskA.map({ $0.count == n }) ?? true, maskB.map({ $0.count == n }) ?? true else { return false }
+              maskA.map({ $0.count == n }) ?? true, maskB.map({ $0.count == n }) ?? true else { return 0 }
+        var best = Double.infinity
         let w = SlideChange.width, h = SlideChange.height
         // Échantillonnage sous-pixel et translation d'une cellule : même stratégie
         // que pour la luminance. Estimer seulement une faible dérive globale.
@@ -194,11 +203,11 @@ enum CourseColorEvidence {
                         }
                     }
                 }
-                let meaningful = tiles.filter { $0 >= 5 }
-                if meaningful.reduce(0, +) < 20 || (meaningful.count < 2 && !meaningful.contains { $0 >= 24 }) { return false }
+                best = min(best, ChangeRegions.score(tiles, minRegion: 5, total: 20, dense: 24))
+                if best < floor { return best }
             }
         }
-        return true
+        return best
     }
 }
 
@@ -379,9 +388,16 @@ struct CoursePhotoMetrics: Sendable {
 /// plutôt que la luminance absolue pour ne pas déclencher sur une bande uniforme.
 enum CourseDetailEvidence {
     static func differs(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]? = nil, maskB: [UInt8]? = nil) -> Bool {
+        score(a, b, maskA: maskA, maskB: maskB, floor: 1) >= 1
+    }
+
+    /// RG-180 : mesure continue (1 = règle d'origine), minimum sur les 25 alignements.
+    static func score(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]? = nil, maskB: [UInt8]? = nil,
+                      floor: Double = 0) -> Double {
         guard SlideChange.hasDetail(a), SlideChange.hasDetail(b),
               maskA.map({ $0.count == SlideChange.count }) ?? true,
-              maskB.map({ $0.count == SlideChange.count }) ?? true else { return false }
+              maskB.map({ $0.count == SlideChange.count }) ?? true else { return 0 }
+        var best = Double.infinity
         let w = SlideChange.width * 2, h = SlideChange.height * 2
         let n = SlideChange.count
         func highPass(_ value: [UInt8]) -> [Int] {
@@ -431,10 +447,10 @@ enum CourseDetailEvidence {
                     }
                 }
             }
-            let meaningful = regions.filter { $0 >= 4 }
-            if meaningful.reduce(0,+) < 28 || (meaningful.count < 2 && !meaningful.contains { $0 >= 32 }) { return false }
+            best = min(best, ChangeRegions.score(regions, minRegion: 4, total: 28, dense: 32))
+            if best < floor { return best }
         } }
-        return true
+        return best
     }
 }
 
@@ -536,6 +552,24 @@ enum CoursePhotoIdentity {
 }
 
 /// Mode cours : comparaison locale de la structure, indépendante de l'exposition globale.
+/// RG-180 : règle commune des détecteurs de changement, sous forme de mesure continue.
+/// Changement retenu à l'origine : au moins `total` cellules dans des régions d'au moins `minRegion`
+/// cellules, sur deux régions ou plus, ou dans une seule région dense (`dense`). La mesure vaut
+/// ≥ 1 exactement quand cette règle est satisfaite ; le bruit isolé (régions trop petites) compte 0.
+enum ChangeRegions {
+    static func score(_ regions: [Int], minRegion: Int, total: Int, dense: Int) -> Double {
+        var sum = 0, count = 0, largest = 0
+        for cells in regions where cells >= minRegion {
+            sum += cells
+            count += 1
+            largest = max(largest, cells)
+        }
+        if count >= 2 { return Double(sum) / Double(max(total, 1)) }
+        if count == 1 { return Double(largest) / Double(max(total, dense, 1)) }
+        return 0
+    }
+}
+
 enum SlideChange {
     static let width = 96
     static let height = 64
@@ -549,22 +583,46 @@ enum SlideChange {
         return CourseColorEvidence.differs(a, b) || CourseDetailEvidence.differs(a, b)
     }
 
+    /// RG-180 : mesure continue du changement, sans masque (1 = règle d'origine : `differs`
+    /// vaut `score ≥ 1`). Plus grande des trois mesures (luminance, couleur, détails fins).
+    /// `floor` : seuil de décision ; les calculs s'arrêtent dès qu'il est tranché.
+    static func score(_ a: [UInt8], _ b: [UInt8], floor: Double = 0) -> Double {
+        guard valid(a), valid(b) else { return a != b ? .infinity : 0 }
+        if a == b { return 0 }
+        var best = luminanceScore(Array(a.prefix(count)), Array(b.prefix(count)), floor: floor)
+        if best >= floor, floor > 0 { return best }
+        best = max(best, CourseColorEvidence.score(a, b, floor: floor))
+        if best >= floor, floor > 0 { return best }
+        return max(best, CourseDetailEvidence.score(a, b, floor: floor))
+    }
+
     static func valid(_ value: [UInt8]) -> Bool { [count, count*3, count*5, count*7].contains(value.count) }
     static func hasColor(_ value: [UInt8]) -> Bool { value.count == count*3 || value.count == count*7 }
     static func hasDetail(_ value: [UInt8]) -> Bool { value.count == count*5 || value.count == count*7 }
 
     static func luminanceDiffers(_ a: [UInt8], _ b: [UInt8]) -> Bool {
-        guard a.count == count, b.count == count else { return a != b }
+        luminanceScore(a, b, floor: 1) >= 1
+    }
+
+    /// RG-180 : mesure de luminance (1 = règle d'origine), minimum sur les compensations.
+    static func luminanceScore(_ a: [UInt8], _ b: [UInt8], floor: Double = 0) -> Double {
+        guard a.count == count, b.count == count else { return a != b ? .infinity : 0 }
         // Un petit déplacement du contour ne doit pas transformer les lettres en changement de page.
         // On garde le meilleur alignement parmi les translations d'une cellule.
         let gain = contrastGain(reference: a, observed: b)
-        if !hasChange(a, b, gain: 1, dx: 0, dy: 0) || !hasChange(a, b, gain: gain, dx: 0, dy: 0) { return false }
+        var best = changeScore(a, b, gain: 1, dx: 0, dy: 0)
+        if best < floor { return best }
+        best = min(best, changeScore(a, b, gain: gain, dx: 0, dy: 0))
+        if best < floor { return best }
         for dy in -1...1 {
             for dx in -1...1 where dx != 0 || dy != 0 {
-                if !hasChange(a, b, gain: 1, dx: dx, dy: dy) || !hasChange(a, b, gain: gain, dx: dx, dy: dy) { return false }
+                best = min(best, changeScore(a, b, gain: 1, dx: dx, dy: dy))
+                if best < floor { return best }
+                best = min(best, changeScore(a, b, gain: gain, dx: dx, dy: dy))
+                if best < floor { return best }
             }
         }
-        return true
+        return best
     }
 
     private static func contrastGain(reference: [UInt8], observed: [UInt8]) -> Double {
@@ -591,7 +649,7 @@ enum SlideChange {
         return sorted[sorted.count / 2]
     }
 
-    private static func hasChange(_ a: [UInt8], _ b: [UInt8], gain: Double, dx: Int, dy: Int) -> Bool {
+    private static func changeScore(_ a: [UInt8], _ b: [UInt8], gain: Double, dx: Int, dy: Int) -> Double {
         // Écart signé : compensation de l'exposition et des bandes horizontales/verticales
         // d'un écran filmé (rolling shutter). Le contenu local demeure dans le résidu.
         let w = width - 2, h = height - 2
@@ -629,8 +687,7 @@ enum SlideChange {
                 regions[(y / tile) * tilesX + x / tile] += 1
             }
         }
-        let meaningful = regions.filter { $0 >= 5 }
-        return meaningful.reduce(0, +) >= 20 && (meaningful.count >= 2 || meaningful.contains { $0 >= 24 })
+        return ChangeRegions.score(regions, minRegion: 5, total: 20, dense: 24)
     }
 
     /// Une observation isolée ne déclenche jamais une photo. Deux observations cohérentes,

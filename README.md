@@ -35,6 +35,10 @@ Tu prends la diapo projetée en photo : elle arrive sur ta page, déjà recadré
 - **Batterie** : écran assombri → aperçu figé et caméra ralentie (5 images/s), la détection continue. L'iPhone ne se verrouille pas pendant le cours ; si l'iPhone chauffe ou si une autre app prend la caméra, Sidenotes ralentit ou attend puis reprend tout seul.
 - Le remplacement après insertion et la fusion de deux clichés authentiques sont développés mais désactivés tant que le format de carnet v7 n'est pas validé. Ils conserveront les originaux et proposeront une vue séparée en cas d'incertitude. Les carnets ordinaires ne migrent pas automatiquement.
 - Résultat sur appareil, qualité, bandes et autonomie à vérifier ; aucune garantie universelle.
+- **Sensibilité réglable** (bouton 🎛 à côté de *Rognage auto*, en capture automatique) : une **jauge en direct**, comme le test d'un micro, montre à quel point la vue diffère de la dernière diapo photographiée (0 à 100). Le **curseur** place le seuil, de *Très sensible* à *Peu sensible*. Une photo est prise quand la jauge dépasse le seuil deux fois de suite. Le bouton **Réglage d'origine** remet exactement le comportement de départ (seuil 50). Le réglage est gardé sur l'appareil qui filme ; le bouton devient orange quand il est modifié.
+  1. Laisse la même diapo, passe devant l'écran : la jauge doit rester sous le trait.
+  2. Attends une nouvelle diapo : elle doit le dépasser.
+  3. Place le seuil entre les deux. Le prof masqué, les bandes de l'écran et l'écran noir restent ignorés quel que soit le réglage.
 
 ## ⚡ En 30 secondes
 
@@ -760,6 +764,16 @@ Depuis le 14/12/2026, l'app range un rapport dans **Fichiers › Sur mon iPad (o
 </details>
 
 <details>
+<summary><b>Mode cours : trop de photos, ou des diapos manquées</b></summary>
+
+Touche 🎛 (*Sensibilité de la capture*) dans l'écran de la caméra du cours.
+- **Trop de photos** (animations, puces qui apparaissent une à une) : déplace le curseur vers *Peu sensible*.
+- **Diapos manquées** (petites modifications de texte) : déplace-le vers *Très sensible*.
+
+Regarde la jauge pendant quelques diapos pour placer le seuil entre « même diapo » et « nouvelle diapo ». **Réglage d'origine** annule tout.
+</details>
+
+<details>
 <summary><b>L'écriture au stylet ne paraît pas fluide ou tremble</b></summary>
 
 1. **Profil d'énergie** : en *Autonomie maximale*, le trait s'affiche à 60 images par seconde. *Équilibré* ou *Performance* l'affichent à 120 sur les iPad ProMotion.
@@ -925,6 +939,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 16/12/2026 — **Mode cours : sensibilité de la capture réglable** (RG-180). Une jauge en direct montre le changement perçu, un curseur règle le seuil, et le bouton *Réglage d'origine* remet le comportement de départ. Les protections (prof masqué, bandes, écran noir) restent actives.
 
 - 16/12/2026 — **Écriture au stylet plus fluide, plus stable et plus belle** (RG-179). Le trait suit mieux la pointe : points anticipés par iPadOS, affichage immédiat, 120 images par seconde en Équilibré. La stabilisation agit sur une longueur de trait (tremblement gommé, angles nets, lettres rondes intactes). L'épaisseur de la plume ne tremble plus. Valable en mode Normal et Metal.
 

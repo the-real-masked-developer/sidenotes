@@ -73,6 +73,33 @@ final class CameraService: NSObject, ObservableObject {
     private var recentAssessments: [CoursePhotoAssessment] = []
     /// RG-152 : décision de prise (nouvelle diapo, meilleure vue, reprise), pure et testée.
     private var engine = SlideCaptureEngine()
+    /// RG-180 : réglage de sensibilité (niveau 20…80, 50 = règle d'origine), gardé sur cet appareil.
+    @Published private(set) var captureLevel = CaptureSensitivity.storedLevel(
+        UserDefaults.standard.object(forKey: CaptureSensitivity.key))
+    /// Jauge « changement perçu » (0…100) ; publiée seulement pendant que le réglage est ouvert.
+    @Published private(set) var changeLevel: Double?
+    @Published private(set) var changeHidden = false
+    /// Le réglage de sensibilité est affiché : mesure exacte et publication de la jauge.
+    var measuringChange = false {
+        didSet {
+            guard measuringChange != oldValue else { return }
+            engine.measuring = measuringChange
+            if !measuringChange { changeLevel = nil; changeHidden = false }
+        }
+    }
+
+    /// RG-180 : nouveau niveau (curseur) ; `nil` revient au réglage d'origine.
+    func setCaptureLevel(_ level: Double?) {
+        let value = level.map { CaptureSensitivity.storedLevel($0) } ?? CaptureSensitivity.standardLevel
+        if level == nil || value == CaptureSensitivity.standardLevel {
+            UserDefaults.standard.removeObject(forKey: CaptureSensitivity.key)
+        } else {
+            UserDefaults.standard.set(value, forKey: CaptureSensitivity.key)
+        }
+        if captureLevel != value { captureLevel = value }
+        engine.threshold = CaptureSensitivity.threshold(level: value)
+        syncCourseState()
+    }
     private var observedSignature: [UInt8]?
     private var observedOcclusion: [UInt8]?
     private var captureTurns: Int?
@@ -117,7 +144,9 @@ final class CameraService: NSObject, ObservableObject {
         })
         let active = continuous && autoCapture && wantsSession && !detectionPaused && !isCapturing
         let seeking = active && engine.seeking
-        pipeline.setCourse(active: active, reference: engine.referenceSignature, seeking: seeking)
+        engine.threshold = CaptureSensitivity.threshold(level: captureLevel)
+        pipeline.setCourse(active: active, reference: engine.referenceSignature, seeking: seeking,
+                           maskThreshold: min(1, engine.threshold))
         pipeline.setSensor(continuous: continuous && wantsSession, visible: !screenDimmed, seeking: seeking)
     }
 
@@ -508,10 +537,17 @@ final class CameraService: NSObject, ObservableObject {
         guard autoCapture else {
             engine.forgetObservations()
             if automaticProgress != 0 { automaticProgress = 0 }
+            if measuringChange, changeLevel != nil { changeLevel = nil }
             return
         }
         let ready = !isCapturing && steady >= 1
         let trigger = engine.observe(.init(time: now, signature: signature, occlusion: occlusion, ready: ready))
+        if measuringChange {
+            // Valeurs arrondies : aucune invalidation SwiftUI tant que la jauge ne bouge pas.
+            let level = CaptureSensitivity.level(score: engine.lastScore).map { $0.rounded() }
+            if changeLevel != level { changeLevel = level }
+            if changeHidden != engine.lastScoreHidden { changeHidden = engine.lastScoreHidden }
+        }
         let progress = trigger != nil ? 1 : (!isCapturing && engine.confirming ? steady : 0)
         if automaticProgress != progress { automaticProgress = progress }
         if let trigger { capture(automatic: true, trigger: trigger) }

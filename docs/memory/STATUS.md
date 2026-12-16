@@ -3,6 +3,13 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## RG-180 — sensibilité réglable de la capture des diapos (16/12/2026, Claude)
+- Demande : seuil de détection réglable « comme un test de micro », jauge en direct, retour au réglage d'origine.
+- `ChangeRegions.score` : règle commune des détecteurs (cellules ≥ total dans ≥ 2 régions ou une région dense) en mesure continue, ≥ 1 exactement quand la règle d'origine est vraie. `SlideChange.score`/`luminanceScore`, `CourseColorEvidence.score`, `CourseDetailEvidence.score`, `SlideVisibility.score` (masquée, nil si < 35 % visible) ; les anciennes fonctions `differs`/`compare` = mesure ≥ 1 (même coût grâce à `floor`). Particularité conservée : couleur sans translation assez visible = changement (`.infinity`).
+- `CaptureSensitivity` : niveau 20…80 (50 = origine, seuil ÷6 à ×6), jauge 0…100 sur la même échelle logarithmique ; clé `lecture.captureSensitivity` (supprimée au réglage d'origine). `SlideCaptureEngine.threshold` ne s'applique qu'à la comparaison avec la dernière photo ; cohérence de deux vues et autres règles inchangées ; `reset()` garde le réglage. Masque personne cherché dès `min(1, seuil)` (`mayHideSomeone`, pipeline `maskThreshold`).
+- UI : bouton 🎛 dans `LectureCameraView` (capture auto), `CaptureSensitivityPanel` (jauge, curseur, *Réglage d'origine*), veille bloquée pendant le réglage ; jauge publiée seulement panneau ouvert (valeurs arrondies).
+- ⏳ CI à confirmer ; réglage à faire en vrai cours (aucune valeur universelle).
+
 ## RG-179 — écriture au stylet fluide, stable et belle (16/12/2026, Claude)
 - Retour utilisateur : stylo plume non fluide en Normal et en Metal, beauté du trait et stabilisation insuffisantes. Causes trouvées dans le code : points anticipés jamais utilisés pour les stylos (seulement prévus pour le surligneur et jamais transmis) ; dernier point retenu par l'échantillonnage du profil invisible jusqu'au point suivant ; aperçu natif plafonné à 60 i/s en Équilibré ; affichage différé au VSync suivant ; lissage limité à 2–5 mesures voisines et 1,8 px (inefficace en écriture lente) ; direction de la plume calculée entre deux mesures brutes voisines (bruit → épaisseur irrégulière).
 - `GPenTEngine` : queue provisoire = points réels non figés + point différé + anticipés (`GPenTMath.predictionCount`, 25 ms / 48 pt / 4), retirés avant le trait final ; aperçu natif présenté dès l'événement (une fois par intervalle écran) ; `LiveStrokeCadence.referenceFPS` (120 i/s sauf Autonomie, page composée ou surligneur).

@@ -514,6 +514,8 @@ struct LectureCameraView: View {
     @State private var draftError: String?
     @State private var gallery: [CaptureGalleryItem] = []
     @State private var showingGallery = false
+    /// RG-180 : réglage de la sensibilité, avec jauge en direct (la détection continue).
+    @State private var showingSensitivity = false
     @State private var finishing = false
     @State private var paused = false
     @State private var dimmed = false
@@ -535,7 +537,7 @@ struct LectureCameraView: View {
         var dimmed: Bool
     }
     /// Une erreur de stockage doit rester lisible, jamais masquée par la veille.
-    private var dimBlocked: Bool { direct?.hasUnsavedCapture == true || draftError != nil }
+    private var dimBlocked: Bool { direct?.hasUnsavedCapture == true || draftError != nil || showingSensitivity }
     private var dimSchedule: DimSchedule {
         DimSchedule(lastTouch: lastTouch, manual: manual, blocked: dimBlocked, dimmed: dimmed)
     }
@@ -594,6 +596,7 @@ struct LectureCameraView: View {
                     .buttonStyle(PressStyle())
                     .glassCapsule(tint: autoCrop ? .indigo : nil, interactive: true)
                     .accessibilityLabel(autoCrop ? "Rognage automatique activé" : "Rognage automatique désactivé : photo entière")
+                    sensitivityButton
                 }
                 Menu {
                     Button("Automatique (estimation)") { antiFlickerHz = 0 }
@@ -694,8 +697,33 @@ struct LectureCameraView: View {
         }
     }
 
-    private var cameraSettingsObservation: some View {
+    /// RG-180 : ouvre le réglage de sensibilité (seulement en capture automatique).
+    @ViewBuilder private var sensitivityButton: some View {
+        if !manual {
+            Button { showingSensitivity = true; lastTouch = Date() } label: {
+                Image(systemName: "dial.medium")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(camera.captureLevel == CaptureSensitivity.standardLevel ? Color.white : Color.orange)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(PressStyle())
+            .glassCapsule(interactive: true)
+            .accessibilityLabel("Sensibilité de la capture")
+            .accessibilityIdentifier("lecture.sensitivity")
+        }
+    }
+
+    private var cameraSensitivitySheet: some View {
         cameraPresentation
+        .sheet(isPresented: $showingSensitivity, onDismiss: { lastTouch = Date() }) {
+            CaptureSensitivityPanel(camera: camera, manual: manual)
+                .presentationDetents([.medium, .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        }
+    }
+
+    private var cameraSettingsObservation: some View {
+        cameraSensitivitySheet
         .onChange(of: antiFlickerHz) { _, value in camera.courseFrequency = value }
         .onChange(of: autoCrop) { _, value in camera.courseAutoCrop = value }
         .onChange(of: direct?.destination) { _, _ in configureDraftJournal() }

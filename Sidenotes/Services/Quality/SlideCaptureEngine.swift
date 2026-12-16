@@ -45,10 +45,12 @@ enum SlideVisibility {
 
     /// Une silhouette change toujours la luminance : la luminance seule (sans couleur
     /// ni détails fins, plus coûteux) décide s'il faut calculer le masque personne.
-    static func mayHideSomeone(_ reference: [UInt8], _ current: [UInt8]) -> Bool {
+    /// RG-180 : `threshold` = seuil de capture réglé (au plus 1) ; un réglage plus sensible
+    /// cherche la silhouette plus tôt, pour qu'une personne ne compte jamais comme changement.
+    static func mayHideSomeone(_ reference: [UInt8], _ current: [UInt8], threshold: Double = 1) -> Bool {
         guard SlideChange.valid(reference), SlideChange.valid(current), reference.count == current.count else { return false }
-        let n = SlideChange.count
-        return SlideChange.luminanceDiffers(Array(reference.prefix(n)), Array(current.prefix(n)))
+        let n = SlideChange.count, floor = min(max(threshold, 0.000_1), 1)
+        return SlideChange.luminanceScore(Array(reference.prefix(n)), Array(current.prefix(n)), floor: floor) >= floor
     }
 
     /// Écran éteint, noir de transition ou page vide : aucun contenu à photographier.
@@ -69,34 +71,55 @@ enum SlideVisibility {
 
     /// Même diapo, autre diapo, ou trop masqué pour conclure. Les cellules masquées
     /// d'un côté OU de l'autre sont exclues (luminance, couleur et détails fins).
-    static func compare(_ a: [UInt8], maskA: [UInt8]?, _ b: [UInt8], maskB: [UInt8]?) -> Comparison {
-        guard SlideChange.valid(a), SlideChange.valid(b), a.count == b.count else { return .unknown }
+    /// `threshold` (RG-180) : seuil sur la mesure normalisée ; 1 = règle d'origine.
+    static func compare(_ a: [UInt8], maskA: [UInt8]?, _ b: [UInt8], maskB: [UInt8]?,
+                        threshold: Double = 1) -> Comparison {
+        guard let value = score(a, maskA: maskA, b, maskB: maskB, floor: threshold) else { return .unknown }
+        return value >= threshold ? .different : .same
+    }
+
+    /// RG-180 : mesure continue du changement sur les cellules visibles des deux côtés
+    /// (1 = règle d'origine ; nil = trop masqué pour conclure). Plus grande des mesures de
+    /// luminance, couleur et détails fins. `floor` : seuil de décision, calcul écourté au-delà.
+    static func score(_ a: [UInt8], maskA: [UInt8]?, _ b: [UInt8], maskB: [UInt8]?,
+                      floor: Double = 0) -> Double? {
+        guard SlideChange.valid(a), SlideChange.valid(b), a.count == b.count else { return nil }
         let ma = normalized(maskA), mb = normalized(maskB)
-        guard ma != nil || mb != nil else { return SlideChange.differs(a, b) ? .different : .same }
+        guard ma != nil || mb != nil else { return SlideChange.score(a, b, floor: floor) }
         let n = SlideChange.count
         let blocked = union(ma, mb) ?? [UInt8](repeating: 0, count: n)
         let visible = blocked.reduce(0) { $0 + ($1 == 0 ? 1 : 0) }
-        guard Double(visible) >= Double(n) * minimumVisible else { return .unknown }
-        if luminanceDiffers(Array(a.prefix(n)), Array(b.prefix(n)), maskA: ma, maskB: mb) { return .different }
-        if CourseColorEvidence.differs(a, b, maskA: ma, maskB: mb) ||
-            CourseDetailEvidence.differs(a, b, maskA: ma, maskB: mb) { return .different }
-        return .same
+        guard Double(visible) >= Double(n) * minimumVisible else { return nil }
+        var best = luminanceScore(Array(a.prefix(n)), Array(b.prefix(n)), maskA: ma, maskB: mb, floor: floor)
+        if floor > 0, best >= floor { return best }
+        best = max(best, CourseColorEvidence.score(a, b, maskA: ma, maskB: mb, floor: floor))
+        if floor > 0, best >= floor { return best }
+        return max(best, CourseDetailEvidence.score(a, b, maskA: ma, maskB: mb, floor: floor))
     }
 
     /// Même règle que SlideChange.luminanceDiffers (compensation d'exposition,
     /// bandes de lignes/colonnes, translation d'une cellule, changements locaux),
     /// calculée uniquement sur les cellules visibles des deux côtés.
     static func luminanceDiffers(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]?, maskB: [UInt8]?) -> Bool {
+        luminanceScore(a, b, maskA: maskA, maskB: maskB, floor: 1) >= 1
+    }
+
+    /// RG-180 : mesure de luminance sur les cellules visibles, minimum sur les compensations.
+    static func luminanceScore(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]?, maskB: [UInt8]?,
+                               floor: Double = 0) -> Double {
         let n = SlideChange.count
-        guard a.count == n, b.count == n else { return a != b }
+        guard a.count == n, b.count == n else { return a != b ? .infinity : 0 }
         let gain = contrastGain(a, b, maskA: maskA, maskB: maskB)
+        var best = Double.infinity
         for dy in -1...1 {
             for dx in -1...1 {
-                if !hasChange(a, b, maskA: maskA, maskB: maskB, gain: 1, dx: dx, dy: dy) ||
-                    !hasChange(a, b, maskA: maskA, maskB: maskB, gain: gain, dx: dx, dy: dy) { return false }
+                best = min(best, changeScore(a, b, maskA: maskA, maskB: maskB, gain: 1, dx: dx, dy: dy))
+                if best < floor { return best }
+                best = min(best, changeScore(a, b, maskA: maskA, maskB: maskB, gain: gain, dx: dx, dy: dy))
+                if best < floor { return best }
             }
         }
-        return true
+        return best
     }
 
     private static func contrastGain(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]?, maskB: [UInt8]?) -> Double {
@@ -124,8 +147,8 @@ enum SlideVisibility {
         return values[values.count / 2]
     }
 
-    private static func hasChange(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]?, maskB: [UInt8]?,
-                                  gain: Double, dx: Int, dy: Int) -> Bool {
+    private static func changeScore(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]?, maskB: [UInt8]?,
+                                    gain: Double, dx: Int, dy: Int) -> Double {
         let width = SlideChange.width, height = SlideChange.height
         let w = width - 2, h = height - 2
         var residual = [Int](repeating: 0, count: w * h)
@@ -165,8 +188,7 @@ enum SlideVisibility {
                 regions[(y / tile) * tilesX + x / tile] += 1
             }
         }
-        let meaningful = regions.filter { $0 >= 5 }
-        return meaningful.reduce(0, +) >= 20 && (meaningful.count >= 2 || meaningful.contains { $0 >= 24 })
+        return ChangeRegions.score(regions, minRegion: 5, total: 20, dense: 24)
     }
 }
 
@@ -221,6 +243,16 @@ struct SlideCaptureEngine: Sendable {
     private var lastClearShot = -Double.infinity
     private var clearStreak = 0
 
+    /// RG-180 : seuil de capture réglé par l'utilisateur (1 = règle d'origine). Ne s'applique
+    /// qu'à la comparaison avec la dernière photo ; la cohérence de deux vues reste d'origine.
+    var threshold: Double = 1
+    /// Jauge affichée : calcule la mesure exacte même sous le seuil (sinon calcul écourté).
+    var measuring = false
+    /// Dernière mesure par rapport à la dernière photo (nil : pas encore de photo, pas de diapo
+    /// visible, ou diapo trop masquée pour conclure).
+    private(set) var lastScore: Double?
+    private(set) var lastScoreHidden = false
+
     var hasReference: Bool { reference != nil }
     var referenceSignature: [UInt8]? { reference?.signature }
     var inFlight: Bool { pending != nil }
@@ -239,12 +271,22 @@ struct SlideCaptureEngine: Sendable {
         guard pending == nil else { return nil }
         guard let signature = o.signature, SlideChange.valid(signature), !SlideVisibility.isBlank(signature) else {
             candidate = nil; clearStreak = 0
+            lastScore = nil; lastScoreHidden = false
             return nil
         }
         let current = Reference(signature: signature, mask: SlideVisibility.normalized(o.occlusion),
                                 measured: o.occlusion?.count == SlideChange.count)
-        guard let reference else { return confirm(current, as: .firstSlide, ready: o.ready) }
-        switch SlideVisibility.compare(reference.signature, maskA: reference.mask, current.signature, maskB: current.mask) {
+        guard let reference else {
+            lastScore = nil; lastScoreHidden = false
+            return confirm(current, as: .firstSlide, ready: o.ready)
+        }
+        let limit = Self.validThreshold(threshold)
+        let value = SlideVisibility.score(reference.signature, maskA: reference.mask, current.signature,
+                                          maskB: current.mask, floor: measuring ? 0 : limit)
+        lastScore = value
+        lastScoreHidden = value == nil
+        let comparison: SlideVisibility.Comparison = value.map { $0 >= limit ? .different : .same } ?? .unknown
+        switch comparison {
         case .different:
             clearStreak = 0
             return confirm(current, as: .newSlide, ready: o.ready)
@@ -256,6 +298,10 @@ struct SlideCaptureEngine: Sendable {
             guard o.ready else { clearStreak = 0; return nil }
             return improvement(current, time: o.time)
         }
+    }
+
+    static func validThreshold(_ value: Double) -> Double {
+        value.isFinite && value > 0 ? min(max(value, CaptureSensitivity.minimumThreshold), CaptureSensitivity.maximumThreshold) : 1
     }
 
     /// Une étape de confirmation est en cours (pour l'anneau de progression).
@@ -345,7 +391,13 @@ struct SlideCaptureEngine: Sendable {
     }
 
     /// Nouvelle destination : aucune comparaison avec un autre carnet.
-    mutating func reset() { self = SlideCaptureEngine() }
+    /// Le réglage de sensibilité (RG-180) et l'état de la jauge sont gardés.
+    mutating func reset() {
+        let (keptThreshold, keptMeasuring) = (threshold, measuring)
+        self = SlideCaptureEngine()
+        threshold = keptThreshold
+        measuring = keptMeasuring
+    }
 }
 
 /// RG-153 — Cadence du capteur en mode cours. Aucune analyse n'a besoin de plus de
@@ -396,5 +448,39 @@ enum PixelIndex {
         guard count > 0 else { return 0 }
         guard value.isFinite else { return 0 }
         return Int(min(Double(count - 1), max(0, value.rounded(.down))))
+    }
+}
+
+/// RG-180 — Sensibilité de la capture automatique, réglée par un curseur sur la même échelle
+/// que la jauge « changement perçu » (0…100, logarithmique comme un vu-mètre).
+/// Niveau 50 = règle d'origine (mesure normalisée 1). Bornes : seuil ÷6 (très sensible) à ×6.
+enum CaptureSensitivity {
+    static let key = "lecture.captureSensitivity"
+    static let standardLevel: Double = 50
+    static let levelRange: ClosedRange<Double> = 20...80
+    static let minimumThreshold = threshold(level: 20)
+    static let maximumThreshold = threshold(level: 80)
+    /// Une décade de mesure ≈ 38 niveaux : 0,05 → 0, 1 → 50, 20 → 100.
+    private static let base: Double = 20
+
+    /// Seuil (mesure normalisée) d'un niveau de curseur ; hors bornes ou invalide : règle d'origine.
+    static func threshold(level: Double) -> Double {
+        guard level.isFinite else { return 1 }
+        let l = min(max(level, levelRange.lowerBound), levelRange.upperBound)
+        return pow(base, (l - standardLevel) / standardLevel)
+    }
+
+    /// Niveau affiché (0…100) d'une mesure ; nil si inconnue.
+    static func level(score: Double?) -> Double? {
+        guard let score, !score.isNaN else { return nil }
+        guard score > 0 else { return 0 }
+        guard score.isFinite else { return 100 }
+        return min(100, max(0, standardLevel + standardLevel * log(score) / log(base)))
+    }
+
+    /// Niveau enregistré, borné ; règle d'origine si absent ou illisible.
+    static func storedLevel(_ value: Any?) -> Double {
+        guard let number = value as? Double, number.isFinite else { return standardLevel }
+        return min(max(number, levelRange.lowerBound), levelRange.upperBound)
     }
 }

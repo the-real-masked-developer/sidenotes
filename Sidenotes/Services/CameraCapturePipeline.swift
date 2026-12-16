@@ -54,6 +54,8 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
         var courseActive = false
         var reference: [UInt8]?
         var seeking = false
+        /// RG-180 : seuil de capture réglé, au plus 1 (masque personne cherché plus tôt si plus sensible).
+        var maskThreshold: Double = 1
         var quarterTurns = 1
         var lastFrame: CFTimeInterval = 0
     }
@@ -148,11 +150,12 @@ final class CameraCapturePipeline: NSObject, @unchecked Sendable {
         }
     }
     /// RG-152 : dernière prise (référence) et recherche d'une vue dégagée.
-    func setCourse(active: Bool, reference: [UInt8]?, seeking: Bool) {
+    func setCourse(active: Bool, reference: [UInt8]?, seeking: Bool, maskThreshold: Double = 1) {
         analysis.withLock { state in
             state.courseActive = active
             state.reference = active ? reference : nil
             state.seeking = active && seeking
+            state.maskThreshold = min(max(maskThreshold.isFinite ? maskThreshold : 1, 0.000_1), 1)
         }
     }
     /// Quarts de tour horaires qui redressent l'image (orientation du masque Vision).
@@ -531,7 +534,7 @@ extension CameraCapturePipeline: AVCaptureVideoDataOutputSampleBufferDelegate {
         // vue différente de la dernière prise, première diapo, ou secours masqué.
         var occlusion: [UInt8]?
         if state.continuous, state.courseActive, let quad = state.quad, let signature,
-           state.seeking || state.reference.map({ SlideVisibility.mayHideSomeone($0, signature) }) ?? !SlideVisibility.isBlank(signature) {
+           state.seeking || state.reference.map({ SlideVisibility.mayHideSomeone($0, signature, threshold: state.maskThreshold) }) ?? !SlideVisibility.isBlank(signature) {
             occlusion = personMask(buffer, quad: quad, turns: state.quarterTurns)
         }
         let observedSignature = signature, observedOcclusion = occlusion
