@@ -614,7 +614,7 @@ Les réglages sont rangés en **onglets** en haut de l'écran :
 | Onglet | Contenu |
 |---|---|
 | **Photo** | Flash, capture automatique, retouche de l'image, **accès à la galerie**, placement des diapos |
-| **Pages** | Valeurs de départ des nouveaux carnets : papier, écriture au clavier (police, taille), moteur graphique, **mesure d'énergie**, **autotest du rendu** |
+| **Pages** | Valeurs de départ des nouveaux carnets : papier, écriture au clavier (police, taille), moteur graphique, **mesure d'énergie** (manuelle ou **automatique**), **autotest du rendu** |
 | **IA** | Fournisseur (Gemini par défaut), clés, notes en marge, images, coûts |
 | **Données** | Emplacement de la bibliothèque (iCloud Drive), sauvegardes, **partage avec ton PC** (Wi-Fi, appareils jumelés) |
 | **App** | **Compagnon** (afficher ou masquer, bulles), mises à jour, icône, thème |
@@ -639,6 +639,25 @@ Pour savoir quel moteur graphique use le moins ta batterie, l'app peut se mesure
 | Relevés toutes les 10 s | Le détail, à ouvrir dans un tableur (séparateur « ; ») |
 
 Le rapport signale ce qui fausse la comparaison : iPad en charge, luminosité changée, moteur changé, arrêt anticipé, passage en arrière-plan. La mesure elle-même ne coûte presque rien (un relevé toutes les 10 s).
+
+#### 🪄 Mesure automatique : tu ne touches à rien
+
+Pour comparer les deux moteurs **à travail strictement égal**, l'app peut écrire elle-même :
+
+1. Débranche l'iPad, fixe la luminosité, active le mode Avion.
+2. **Réglages › Pages › Mesure automatique** : choisis la durée par moteur (5, 10 ou 15 min) puis **Lancer la mesure automatique**.
+3. Les réglages se ferment. Un carnet « Mesure d'énergie automatique » s'ouvre et l'app y écrit toute seule, à la vitesse d'une main, toujours la même page. **Ne touche à rien** : un bandeau en haut indique la phase et le temps restant, avec un bouton **Arrêter**.
+4. L'ordre est **Normal → Metal → Metal → Normal** : la chauffe de l'iPad et la baisse de la batterie pèsent autant sur chaque moteur. Chaque phase repart d'une page vide.
+5. À la fin, le carnet de test est **supprimé**, ton moteur habituel est remis, et un bandeau « Mesure automatique terminée » apparaît.
+6. **Partager la mesure automatique** (même rubrique) : un tableau Normal / Metal / écart (processeur, travaux de la carte graphique, images, batterie, température, mémoire), suivi des relevés.
+
+| Durée choisie | Durée totale | Conseil |
+|---|---|---|
+| 5 min par moteur | ≈ 12 min | Pour essayer |
+| 10 min par moteur | ≈ 22 min | Bon compromis |
+| 15 min par moteur | ≈ 32 min | Le plus fiable pour la batterie |
+
+L'écran reste allumé pendant la mesure (pas de veille automatique). Si l'app passe en arrière-plan ou si tu touches **Arrêter**, la mesure s'arrête proprement et le rapport indique ce qui a été mesuré.
 
 ### 🩺 Autotest du rendu (vérifier le moteur Metal sur ton iPad)
 
@@ -964,6 +983,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 16/12/2026 — **Mesure d'énergie automatique** (Réglages › Pages) : l'app écrit elle-même la même page avec le moteur Normal puis Metal (ordre Normal → Metal → Metal → Normal), sans que tu touches l'iPad, puis supprime le carnet de test et crée un rapport comparatif (processeur, carte graphique, batterie, température).
 
 - 16/12/2026 — **Autotest du rendu** (Réglages › Pages) : en 30 s, l'app vérifie sur la carte graphique de ton iPad le moteur Metal (trait en direct comparé pixel par pixel à un calcul de référence, surligneur, gomme, lasso, cache des pages, miniatures, repos sans travail inutile) et mesure quelques temps. Le rapport se partage en un geste. Ces vérifications ne pouvaient pas tourner sur GitHub, faute de vraie carte graphique.
 

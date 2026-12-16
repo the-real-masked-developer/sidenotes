@@ -10,7 +10,9 @@ final class SidenotesUITests: XCTestCase {
         // Baseline CI-02 : attendre le repos de SpringBoard avant chaque lancement.
         XCUIDevice.shared.appearance = .light
         app = XCUIApplication()
-        app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-SidenotesSampleSlides"]
+        // -SidenotesBenchSeconds : phases de 4 s pour la mesure automatique (sans effet ailleurs).
+        app.launchArguments += ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR", "-SidenotesSampleSlides",
+                                "-SidenotesBenchSeconds", "4"]
         app.launch()
         passSetup()
     }
@@ -1175,6 +1177,43 @@ final class SidenotesUITests: XCTestCase {
                       "AUTO-37 : repos vérifié, carte graphique ignorée sur simulateur (\(selfTestHeadline.label))")
         XCTAssertTrue(selfTest.waitForExistence(timeout: 5), "AUTO-37 : un nouvel autotest peut être lancé")
         shot("autotest-rendu-rapport")
+
+        // AUTO-38 : mesure automatique (phases de 4 s ici). Les réglages se ferment, le carnet de test
+        // s'ouvre et s'écrit seul (Normal puis Metal, Metal indisponible sur simulateur), puis il est supprimé.
+        let bench = app.buttons["bench.start"].firstMatch
+        swipes = 0
+        while !(bench.exists && bench.isHittable), swipes < 6 {
+            form.swipeDown()
+            swipes += 1
+        }
+        XCTAssertTrue(bench.waitForExistence(timeout: 5) && bench.isHittable, "AUTO-38 : bouton « Lancer la mesure automatique »")
+        bench.tap()
+        let banner = app.descendants(matching: .any)["bench.banner"].firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 20), "AUTO-38 : bandeau de la mesure automatique")
+        XCTAssertTrue(app.descendants(matching: .any)["editor.canvas"].firstMatch.waitForExistence(timeout: 25),
+                      "AUTO-38 : le carnet de test est ouvert")
+        shot("mesure-auto-en-cours")
+        XCTAssertTrue(waitUntilGone(banner, timeout: 150), "AUTO-38 : la mesure automatique se termine seule")
+        let finished = app.buttons["bench.finished"].firstMatch
+        if finished.waitForExistence(timeout: 5) { finished.tap() }
+        let leftover = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Mesure d'énergie automatique")).firstMatch
+        XCTAssertTrue(waitUntilGone(leftover, timeout: 15), "AUTO-38 : le carnet de test est supprimé")
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "Réglages accessibles après la mesure")
+        settings.tap()
+        XCTAssertTrue(pagesTab.waitForExistence(timeout: 8), "Rubrique Pages")
+        pagesTab.tap()
+        let benchShare = app.buttons["bench.share"].firstMatch
+        swipes = 0
+        while !(benchShare.exists && benchShare.isHittable), swipes < 6 {
+            form.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(benchShare.waitForExistence(timeout: 5), "AUTO-38 : rapport de la mesure automatique partageable")
+        let benchHeadline = app.staticTexts["bench.headline"].firstMatch
+        XCTAssertTrue(benchHeadline.waitForExistence(timeout: 3) && benchHeadline.label.contains("Metal 4 indisponible"),
+                      "AUTO-38 : résumé (Metal indisponible sur simulateur) : \(benchHeadline.label)")
+        shot("mesure-auto-rapport")
     }
 
     /// CAR-05 : volet des pages ; captures des réglages.

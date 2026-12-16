@@ -149,6 +149,46 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         show()
     }
 
+    // MARK: - Écriture rejouée (mesure d'énergie automatique)
+
+    /// Un échantillon de stylet rejoué, dans le repère de la page (`Destination.coordinateView`).
+    struct ReplaySample: Equatable, Sendable {
+        let point: CGPoint
+        let time: TimeInterval
+        let pressure: CGFloat
+    }
+
+    /// Un trait rejoué suit exactement le chemin d'un trait au stylet (profil d'énergie du stylet,
+    /// aperçu natif ou Metal, stabilisation, fin du trait et enregistrement dans la page), sans UITouch.
+    var isDrawing: Bool { config != nil }
+
+    func replayBegin(_ first: ReplaySample, destination dest: Destination) -> Bool {
+        guard let c = configuration?() else { return false }
+        return begin(c, dest, pencil: true) { self.replaySample(first) }
+    }
+
+    /// Les échantillons d'une image (comme les touchers coalescés) et les points anticipés.
+    func replayMove(_ samples: [ReplaySample], predicted: [ReplaySample]) {
+        guard config != nil, let last = samples.last else { return }
+        advance(current: replaySample(last), coalesced: samples.dropLast().compactMap { replaySample($0) },
+                predicted: predicted.compactMap { replaySample($0) })
+    }
+
+    func replayEnd(_ lift: ReplaySample?) {
+        guard config != nil else { return }
+        finish(coalesced: [], lift: lift.flatMap { replaySample($0) })
+    }
+
+    func replayCancel() { cancel() }
+
+    /// Même conversion qu'un échantillon d'Apple Pencil (courbe de pression comprise), inclinaison fixe.
+    private func replaySample(_ r: ReplaySample) -> Sample? {
+        guard target != nil, r.point.x.isFinite, r.point.y.isFinite, r.time.isFinite, r.pressure.isFinite else { return nil }
+        let force = min(max(r.pressure, 0), 1)
+        let mapped = config?.pressure == true ? (config?.pressureCurve.response(force) ?? force) : force
+        return Sample(point: r.point, time: r.time, pressure: mapped, azimuth: 0.8, altitude: 1.1)
+    }
+
     func prepareCalibration(type: PKInk.InkType) {
         GPenTCalibration.prepare(type)
     }
@@ -344,10 +384,9 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
 
     /// Points anticipés retenus (bornés en nombre, en temps et en distance), avec la pression et
     /// l'inclinaison du dernier point réel : seule la position est extrapolée.
-    private func predictedSamples(_ touches: [UITouch]) -> [Sample] {
+    private func predictedSamples(_ candidates: [Sample]) -> [Sample] {
         guard snapped == nil, adjustedShape == nil, config?.straight != true,
-              let anchor = deferredSample ?? real.last, !touches.isEmpty else { return [] }
-        let candidates = touches.compactMap { sample($0) }
+              let anchor = deferredSample ?? real.last, !candidates.isEmpty else { return [] }
         let count = GPenTMath.predictionCount(times: candidates.map(\.time), points: candidates.map(\.point),
                                               lastTime: anchor.time, lastPoint: anchor.point)
         return candidates.prefix(count).map {
@@ -505,12 +544,18 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
 
     private func start(_ t: UITouch, _ event: UIEvent) -> Bool {
         guard beforeBegin?(t) != false, let c = configuration?(), let dest = destination?(t) else { return false }
+        return begin(c, dest, pencil: t.type == .pencil) { self.sample(t) }
+    }
+
+    /// Début d'un trait, commun au stylet et à l'écriture rejouée (mesure d'énergie automatique).
+    /// `makeFirst` est appelé une fois la destination connue (le repère de la page en dépend).
+    private func begin(_ c: Configuration, _ dest: Destination, pencil: Bool, first makeFirst: () -> Sample?) -> Bool {
         cancel()
         config = c
-        energyProfile = t.type == .pencil ? .stored : .performance
+        energyProfile = pencil ? .stored : .performance
         target = dest
         creationDate = Date()
-        guard let first = sample(t) else { cancel(); return false }
+        guard let first = makeFirst() else { cancel(); return false }
         firstTime = first.time
         movementTime = CACurrentMediaTime()
         movementPoint = first.point
@@ -533,7 +578,16 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
 
     private func move(_ t: UITouch, _ event: UIEvent) {
         guard config != nil else { return }
-        if let shape = snapped, let point = sample(t)?.point {
+        // Tous les échantillons d'abord (lecture seule), puis le traitement commun.
+        advance(current: sample(t),
+                coalesced: (event.coalescedTouches(for: t) ?? [t]).compactMap { sample($0) },
+                predicted: (event.predictedTouches(for: t) ?? []).compactMap { sample($0) })
+    }
+
+    /// Points d'un événement : coalescés dans l'ordre, puis le point courant, puis les points anticipés.
+    private func advance(current: Sample?, coalesced: [Sample], predicted candidates: [Sample]) {
+        guard config != nil else { return }
+        if let shape = snapped, let point = current?.point {
             let a = shape.anchor, ref = shapeReference
             let r = GPenTMath.distance(a, ref)
             if r > 0.001 {
@@ -549,9 +603,9 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         let before = real.count
         let deferredBefore = deferredSample?.time
         let hadPrediction = !predicted.isEmpty
-        for co in event.coalescedTouches(for: t) ?? [t] { if let s = sample(co) { offer(s) } }
-        if let s = sample(t) { offer(s) }
-        predicted = predictedSamples(event.predictedTouches(for: t) ?? [])
+        for s in coalesced { offer(s) }
+        if let s = current { offer(s) }
+        predicted = predictedSamples(candidates)
         if real.count != before || deferredSample?.time != deferredBefore || hadPrediction || !predicted.isEmpty {
             // Le flux Metal coalesce déjà les points en vol. Ne pas
             // attendre systématiquement un VSync supplémentaire avant
@@ -661,6 +715,14 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func end(_ t: UITouch, _ event: UIEvent) {
+        let coalesced = (event.coalescedTouches(for: t) ?? [])
+            .filter { $0.phase == .moved || $0.phase == .began }
+            .compactMap { sample($0) }
+        finish(coalesced: coalesced, lift: sample(t))
+    }
+
+    /// Fin d'un trait : derniers points coalescés, puis le point de levée.
+    private func finish(coalesced: [Sample], lift: Sample?) {
         guard let dest = target, let c = config else { cancel(); return }
         // RG-179 : le trait final ne contient que des points réels.
         predicted.removeAll()
@@ -668,13 +730,11 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         holdTimer?.invalidate()
         holdTimer = nil
         if snapped == nil {
-            for co in event.coalescedTouches(for: t) ?? [] where co.phase == .moved || co.phase == .began {
-                if let s = sample(co) { offer(s) }
-            }
+            for s in coalesced { offer(s) }
             flushDeferredSample()
             // UIKit peut fournir une pression nulle à la levée : ce n'est pas un nouvel appui.
             // Conserver le dernier échantillon de contact, sauf si la position a réellement avancé.
-            if let s = sample(t), let last = real.last,
+            if let s = lift, let last = real.last,
                GPenTMath.distance(s.point, last.point) > 0.01 {
                 append(Sample(point: s.point, time: s.time,
                               pressure: GPenTMath.contactPressure(s.pressure, previous: last.pressure, lifting: true),

@@ -65,6 +65,7 @@ struct SettingsView: View {
                 #endif
                 if tab == .pages {
                     EnergyMeasurementSection()
+                    EnergyBenchSection()
                     RenderSelfTestSection()
                 }
                 if tab == .pages { KeyboardWritingSection() }

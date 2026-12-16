@@ -2493,3 +2493,80 @@ func renderSelfTestChecks() {
     print("PASS: AUTO-37 autotest du rendu : vérifications, rapport, demi-flottants, référence du trait")
 }
 renderSelfTestChecks()
+
+// MARK: - Mesure d'énergie automatique (AUTO-38) : phases, écriture rejouée, rapport comparatif
+
+func energyBenchChecks() {
+    // Ordre Normal → Metal → Metal → Normal, moitiés égales.
+    let plan = EnergyBenchPlan(minutesPerEngine: 10)
+    require(plan.phases.map(\.engine) == [.normal, .metal, .metal, .normal], "AUTO-38 : ordre ABBA")
+    require(plan.phases.allSatisfy { $0.seconds == 300 } && plan.totalSeconds == 1200, "AUTO-38 : 2 × 10 min")
+    require(EnergyBenchPlan(minutesPerEngine: 7).totalSeconds == 1200, "AUTO-38 : durée inconnue → 10 min")
+    require(EnergyBenchPlan(minutesPerEngine: 5, debugSeconds: 1).phases.allSatisfy { $0.seconds == 3 }, "AUTO-38 : phases de test bornées à 3 s")
+    require(EnergyBenchPlan(minutesPerEngine: 5, debugSeconds: 500).phases.allSatisfy { $0.seconds == 60 }, "AUTO-38 : phases de test bornées à 60 s")
+
+    // Écriture : reproductible, dans la page, à la vitesse d'une main, pression plausible.
+    let page = EnergyBenchScript.page(width: 820, height: 1160)
+    require(page == EnergyBenchScript.page(width: 820, height: 1160), "AUTO-38 : même page à chaque fois")
+    require(page != EnergyBenchScript.page(width: 820, height: 1160, seed: 7), "AUTO-38 : la graine change l'écriture")
+    require(page.count > 150, "AUTO-38 : une page bien remplie (\(page.count) traits)")
+    require(EnergyBenchScript.page(width: 100, height: 1000).isEmpty && EnergyBenchScript.page(width: .nan, height: 900).isEmpty,
+            "AUTO-38 : page trop petite ou invalide refusée")
+    var inside = true, monotonic = true, rate = true, pressure = true, pauses = true
+    var length = 0.0, duration = 0.0
+    for stroke in page {
+        if !(stroke.pause > 0 && stroke.pause < 1) { pauses = false }
+        for (i, s) in stroke.samples.enumerated() {
+            if !(s.x >= 20 && s.x <= 800 && s.y >= 40 && s.y <= 1120) { inside = false }
+            if !(s.pressure > 0 && s.pressure <= 1) { pressure = false }
+            if i > 0 {
+                let previous = stroke.samples[i - 1]
+                if s.t < previous.t { monotonic = false }
+                if s.t - previous.t > 1 / 240 + 1e-9 { rate = false }
+                length += ((s.x - previous.x) * (s.x - previous.x) + (s.y - previous.y) * (s.y - previous.y)).squareRoot()
+            }
+        }
+        duration += stroke.duration
+    }
+    require(inside && monotonic && rate && pressure && pauses, "AUTO-38 : échantillons dans la page, 240 par seconde, pression et pauses plausibles")
+    let speed = length / duration
+    require(speed > 100 && speed < 190, "AUTO-38 : vitesse d'écriture d'une main (\(Int(speed)) pt/s)")
+    require(duration > 60, "AUTO-38 : plus d'une minute d'écriture par page (\(Int(duration)) s)")
+
+    // Totaux et rapport.
+    func sample(_ t: Double, cpu: Double, battery: Double?, gpu: Int, presents: Int, charging: Bool = false) -> EnergyTraceSample {
+        EnergyTraceSample(elapsed: t, battery: battery, charging: charging, cpuSeconds: cpu, memoryMB: 180, thermal: 1, lowPower: false,
+                          foreground: true, brightness: 0.5, gpuSubmissions: gpu, presents: presents, residencyCommits: 0)
+    }
+    let phases = [
+        EnergyBenchPhaseResult(engine: .normal, samples: [sample(0, cpu: 10, battery: 0.9, gpu: 0, presents: 0), sample(100, cpu: 30, battery: 0.89, gpu: 0, presents: 0)], strokes: 300, completed: true),
+        EnergyBenchPhaseResult(engine: .metal, samples: [sample(0, cpu: 40, battery: 0.89, gpu: 100, presents: 50), sample(100, cpu: 52, battery: 0.88, gpu: 6100, presents: 6050)], strokes: 300, completed: true),
+        EnergyBenchPhaseResult(engine: .metal, samples: [sample(0, cpu: 60, battery: 0.88, gpu: 7000, presents: 7000), sample(100, cpu: 72, battery: 0.88, gpu: 13000, presents: 13000)], strokes: 300, completed: true),
+        EnergyBenchPhaseResult(engine: .normal, samples: [sample(0, cpu: 80, battery: 0.88, gpu: 13000, presents: 13000), sample(100, cpu: 100, battery: 0.87, gpu: 13000, presents: 13000)], strokes: 300, completed: true)
+    ]
+    let normal = EnergyBenchReport.totals(phases, engine: .normal)!, metal = EnergyBenchReport.totals(phases, engine: .metal)!
+    require(normal.seconds == 200 && normal.cpu == 20 && normal.gpuPerSecond == 0 && normal.strokes == 600, "AUTO-38 : totaux Normal")
+    require(metal.cpu == 12 && metal.gpuPerSecond == 60 && metal.presentsPerSecond == 60, "AUTO-38 : totaux Metal")
+    require(abs(normal.batteryDrop! - 2) < 1e-9 && abs(metal.batteryDrop! - 1) < 1e-9, "AUTO-38 : batterie perdue par moteur")
+    let charging = [EnergyBenchPhaseResult(engine: .normal, samples: [sample(0, cpu: 0, battery: 0.5, gpu: 0, presents: 0, charging: true), sample(60, cpu: 6, battery: 0.6, gpu: 0, presents: 0, charging: true)], strokes: 1, completed: true)]
+    require(EnergyBenchReport.totals(charging, engine: .normal)?.batteryDrop == nil, "AUTO-38 : batterie en charge non interprétée")
+    require(EnergyBenchReport.totals(phases, engine: .metal) != nil && EnergyBenchReport.totals([], engine: .metal) == nil, "AUTO-38 : rien à totaliser")
+    require(EnergyBenchReport.change(normal: 20, metal: 12)! == -0.4 && EnergyBenchReport.change(normal: 0, metal: 3) == nil, "AUTO-38 : écart relatif")
+    require(EnergyBenchReport.verdict(normal: normal, metal: metal, metalAvailable: true) == "Metal utilise 40 % de processeur en moins que Normal pour la même écriture.", "AUTO-38 : verdict")
+    require(EnergyBenchReport.verdict(normal: normal, metal: metal, metalAvailable: false).hasPrefix("Metal 4 indisponible"), "AUTO-38 : verdict sans Metal")
+    require(EnergyBenchReport.verdict(normal: normal, metal: nil, metalAvailable: true).hasPrefix("Mesure incomplète"), "AUTO-38 : verdict incomplet")
+    require(EnergyBenchReport.headline(normal: normal, metal: metal, metalAvailable: true) == "Processeur : Normal 20,0 %, Metal 12,0 % (−40 %)", "AUTO-38 : résumé")
+    let info = EnergyBenchInfo(start: Date(timeIntervalSince1970: 0), device: "iPad16,3", system: "iPadOS 26.2", appVersion: "1.0 (371)",
+                               energyProfile: "Équilibré", pen: "plume 3,0 pt", metalAvailable: true, brightness: 0.5, lowPower: false)
+    let text = EnergyBenchReport.text(info: info, phases: phases, interrupted: nil, end: Date(timeIntervalSince1970: 460))
+    require(text.contains("Processeur (% d'un cœur)  20,0 %        12,0 %        −40 %"), "AUTO-38 : ligne processeur du tableau")
+    require(text.contains("Travaux GPU par seconde   0,0           60,0"), "AUTO-38 : ligne GPU du tableau")
+    require(text.contains("Ordre : Normal → Metal → Metal → Normal") && text.contains("stylo : plume 3,0 pt"), "AUTO-38 : en-tête")
+    require(text.contains("  2. Metal · 1 min 40 s · 300 traits") && text.contains("phase;moteur;temps_s;"), "AUTO-38 : phases et relevés")
+    require(text.contains("4;Normal;100;87;0;100,00"), "AUTO-38 : relevés détaillés par phase")
+    require(!text.contains("interrompue") && EnergyBenchReport.text(info: info, phases: phases, interrupted: "arrêtée", end: Date()).contains("Mesure interrompue : arrêtée"), "AUTO-38 : interruption signalée")
+    var utc = Calendar(identifier: .gregorian); utc.timeZone = TimeZone(identifier: "UTC")!
+    require(EnergyBenchReport.fileName(start: Date(timeIntervalSince1970: 0), calendar: utc) == "mesure-auto-1970-01-01-0000.txt", "AUTO-38 : nom de fichier")
+    print("PASS: AUTO-38 mesure d'énergie automatique : phases ABBA, écriture rejouée, totaux et rapport comparatif")
+}
+energyBenchChecks()

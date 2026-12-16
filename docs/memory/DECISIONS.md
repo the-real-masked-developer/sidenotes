@@ -606,3 +606,5 @@ Parents Git : main 998007be401db6d298b4c71bc689f98beabb7728, P2 6e63191e78db0271
 - **16/12/2026 — CI-11** : `max-parallel: 2` pour les groupes UI (deux machines Mac disponibles à la fois ; au-delà, annulation après 15 min d'attente sans avoir tourné). Ne pas remonter sans constater plus de machines.
 
 - **16/12/2026 — Autotest du rendu** : les vérifications GPU vivent dans l'app (pas dans XCTest seul) pour être compilées à chaque IPA et exécutées sur l'iPad de l'utilisateur sans Mac ; XCTest les appelle. Le rapport ne contient que des dessins de test (aucune donnée personnelle). Un groupe UI est limité à 5 tests : la vérification UI de l'autotest complète `testEnergyMeasurementReport` (même écran) plutôt qu'un 6e groupe qui demanderait une machine Mac de plus.
+
+- **16/12/2026 — Mesure automatique** : écriture rejouée dans le vrai moteur (pas un faux rendu) pour comparer Normal et Metal à travail égal ; ordre N→M→M→N contre la dérive thermique et de batterie ; page vidée à chaque phase ; le processeur est le critère principal (batterie par paliers). Le carnet de test est supprimé à la fin (corbeille à défaut), jamais un carnet de l'utilisateur.

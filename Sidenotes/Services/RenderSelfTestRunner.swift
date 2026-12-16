@@ -47,8 +47,8 @@ final class RenderSelfTestRunner {
         }
     }
 
-    /// Pas pendant une mesure d'énergie : l'autotest fausserait ses relevés.
-    var blockedByEnergyMeasurement: Bool { EnergyRecorder.shared.isRunning }
+    /// Pas pendant une mesure d'énergie (manuelle ou automatique) : l'autotest fausserait ses relevés.
+    var blockedByEnergyMeasurement: Bool { EnergyRecorder.shared.isRunning || EnergyBenchRunner.shared.isRunning }
 
     func start() {
         guard !isRunning, !blockedByEnergyMeasurement else { return }

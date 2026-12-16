@@ -14,6 +14,7 @@ struct LibraryView: View {
     private var storage: StorageManager { StorageManager.shared }
     @State private var keepSetup = false
     private var photoMode: PhotoMode { PhotoMode.shared }
+    private var bench: EnergyBenchRunner { EnergyBenchRunner.shared }
 
     var body: some View {
         let showSetup = storage.isFirstLaunch || storage.needsReconnect || keepSetup
@@ -46,6 +47,16 @@ struct LibraryView: View {
         .onChange(of: store.documents.count) { _, _ in openRequested(photoMode.openRequest) }
         .fullScreenCover(isPresented: Binding(get: { photoMode.showPicker }, set: { photoMode.showPicker = $0 })) {
             DirectPhotoView(onFinish: { photoMode.showPicker = false })
+        }
+        // Mesure d'énergie automatique : démarrage demandé par les réglages, carnet de test ouvert et fermé.
+        .onChange(of: bench.pendingMinutes) { _, minutes in
+            if minutes != nil { bench.start(store: store) }
+        }
+        .onChange(of: bench.navigationToken) { _, _ in
+            switch bench.navigation {
+            case .closed: path = []
+            case .open(let id): path = [.notebook(id)]
+            }
         }
     }
 

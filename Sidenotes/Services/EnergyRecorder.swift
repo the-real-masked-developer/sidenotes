@@ -100,10 +100,9 @@ final class EnergyRecorder {
 
     var elapsed: Double { startDate.map { Date().timeIntervalSince($0) } ?? 0 }
 
-    // MARK: - Relevés
-
-    private func record() {
-        guard isRunning, let startDate else { return }
+    /// Un relevé (batterie, processeur, mémoire, température, activité Metal), aussi utilisé par la
+    /// mesure automatique. Les compteurs sont cumulés depuis le lancement de l'app.
+    static func sample(since start: Date, foreground: Bool) -> EnergyTraceSample {
         let device = UIDevice.current
         #if targetEnvironment(macCatalyst)
         let battery: Double? = nil
@@ -114,14 +113,21 @@ final class EnergyRecorder {
         let charging = device.batteryState == .charging || device.batteryState == .full
         #endif
         let counters = RenderActivityCounters.shared.snapshot
-        let sample = EnergyTraceSample(
-            elapsed: Date().timeIntervalSince(startDate), battery: battery, charging: charging,
-            cpuSeconds: Self.cpuSeconds(), memoryMB: Self.memoryMB(),
+        return EnergyTraceSample(
+            elapsed: Date().timeIntervalSince(start), battery: battery, charging: charging,
+            cpuSeconds: cpuSeconds(), memoryMB: memoryMB(),
             thermal: ProcessInfo.processInfo.thermalState.rawValue,
             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled, foreground: foreground,
-            brightness: Double(Self.screen?.brightness ?? 0),
+            brightness: Double(screen?.brightness ?? 0),
             gpuSubmissions: counters.gpuSubmissions, presents: counters.presents,
             residencyCommits: counters.residencyCommits)
+    }
+
+    // MARK: - Relevés
+
+    private func record() {
+        guard isRunning, let startDate else { return }
+        let sample = Self.sample(since: startDate, foreground: foreground)
         // Deux relevés au même instant (arrêt juste après un relevé) : garder le plus récent.
         if let last = samples.last, sample.elapsed - last.elapsed < 0.5 { samples.removeLast() }
         samples.append(sample)

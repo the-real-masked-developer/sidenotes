@@ -3,13 +3,20 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## Mesure d'énergie automatique (NRJ-04, AUTO-38) — 16/12/2026, Claude, branche `claude/mesure-auto` (contient l'autotest)
+- Demande : « je touche à rien, et les mêmes actions sont effectuées avec les deux moteurs ». Réglages › Pages › Mesure automatique (5/10/15 min par moteur).
+- `EnergyBenchRunner` : carnet de test créé (papier ligné, stylo), ouvert/fermé via `navigation` appliquée par `LibraryView` (comme `PhotoMode.openRequest`) ; moteur changé carnet fermé (les `PageCell` lisent le réglage à leur création) ; phases N→M→M→N, page vidée au début de chaque phase ; relevés `EnergyRecorder.sample(since:foreground:)` ; suppression du carnet (corbeille si écritures en attente) ; moteur d'origine et veille remis ; rapport `mesure-auto-*.txt` dans « Mesures d'énergie ».
+- `GPenTEngine` : `start/move/end` → `begin/advance/finish` communs + `replayBegin/Move/End/Cancel` (échantillons de page, pression via la courbe du Pencil, inclinaison fixe). `CanvasInk.gpenReplayTarget()` / `clearReplayPage`. Le coordinateur ne s'enregistre auprès de la mesure que pendant une mesure.
+- Bandeau (racine de l'app) : phase, moteur, temps restant, Arrêter ; reste de l'écran sans toucher.
+- ⏳ Compilation et test UI à confirmer en CI ; 📱 premier rapport de l'utilisateur à analyser.
+
 ## Autotest du rendu (NRJ-03, AUTO-37) — 16/12/2026, Claude, branche `claude/autotest-metal`
 - Demande : faire tourner sur l'iPad (sans Mac) ce que la CI ne voit pas. Réglages › Pages › Autotest du rendu → rapport texte partageable (Documents/Autotests du rendu).
 - `Sidenotes/Rendering/Metal/RenderSelfTestCases.swift` (appareil seulement) : les 20 tests physiques de `Metal4RenderingTests` convertis (XCTAssert → `need/check/checkEqual/checkNear`), + GPU-01 (pixels du trait en direct vs `LiveStrokeReference`, réplique processeur du noyau `sidenotes_live_stroke`) + temps (trait 240 images, page surlignée 1024 px Metal vs CoreGraphics). Délai 30 s par vérification ; arrêt si l'app quitte le premier plan.
 - `InkTests/Metal4RenderingTests.swift` : blocs appareil remplacés par `runDeviceCheck("ID")` (une seule copie, compilée par l'IPA ; ces corps n'avaient jamais été compilés pour appareil).
 - `Float16` évité (absent de Mac Catalyst x86_64) : `RenderSelfTestHalf`.
 - ⏳ Compilation appareil à confirmer par l'IPA (code jamais compilé auparavant) ; 📱 premier rapport de l'utilisateur à analyser (un échec peut venir d'un ancien test devenu faux, pas forcément d'un défaut du moteur).
-- ❓ Demande suivante de l'utilisateur : mesure d'énergie automatique (même écriture rejouée en Normal puis en Metal, sans toucher l'iPad).
+- Suite : mesure d'énergie automatique, branche `claude/mesure-auto` (voir section au-dessus).
 
 ## RG-182 et CI-10 — défauts connus corrigés (16/12/2026, Claude)
 - Demande : « corrige les défauts connus, même ceux sans lien avec ton code ».

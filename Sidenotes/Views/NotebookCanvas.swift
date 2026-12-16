@@ -157,6 +157,8 @@ struct NotebookCanvas: UIViewRepresentable {
                 active($0.ink.drawingGestureRecognizer)
             }
         }
+        // Mesure d'énergie automatique : seulement pendant une mesure (sinon aucun effet).
+        if EnergyBenchRunner.shared.isRunning { EnergyBenchRunner.shared.canvasAppeared(c) }
         return scroll
     }
 

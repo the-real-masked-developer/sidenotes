@@ -128,6 +128,29 @@ extension NotebookCanvas.Coordinator {
         return nil
     }
 
+    /// Mesure d'énergie automatique : la page visible la plus haute, préparée comme sous un toucher du
+    /// stylet, et la zone de la page (repère du moteur d'écriture).
+    func gpenReplayTarget() -> (destination: GPenTEngine.Destination, page: CGRect)? {
+        guard !baking, let scroll, !scroll.isZooming, abs(scroll.zoomScale - 1) < 0.0001 else { return nil }
+        let visible = cells.values.filter { $0.convert($0.bounds, to: scroll).intersects(scroll.bounds) }
+        guard let cell = visible.min(by: { $0.convert($0.bounds, to: scroll).minY < $1.convert($1.bounds, to: scroll).minY })
+        else { return nil }
+        if !cell.markerSource.metalAppendPending || model.tool != .pen || model.dashed {
+            cell.cancelLiveHandoff()
+        }
+        let destination = GPenTEngine.Destination(
+            ink: cell.ink, coordinateView: cell.coordinateView, preview: cell.capture,
+            zoom: max(zoom, 0.01), markerSource: cell.markerSource,
+            viewport: scroll.convert(scroll.bounds, to: cell.coordinateView).intersection(cell.coordinateView.bounds))
+        return (destination, cell.coordinateView.bounds)
+    }
+
+    /// Mesure d'énergie automatique : page de test pleine, tout est effacé (comme une page neuve).
+    func clearReplayPage(_ destination: GPenTEngine.Destination) {
+        guard let ink = destination.ink as? PageInkView else { return }
+        apply(PKDrawing(), to: ink)
+    }
+
     /// Trait du moteur maison terminé : gribouillage = effacer, pointillés, puis ajout à la page (un seul « annuler »).
     @discardableResult
     func finishLive(_ stroke: PKStroke, on canvas: PKCanvasView, isShape: Bool = false,

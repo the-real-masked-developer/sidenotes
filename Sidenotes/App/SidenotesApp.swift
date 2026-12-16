@@ -20,6 +20,7 @@ struct SidenotesApp: App {
                 .tint(.indigo)
                 .preferredColorScheme(AppTheme(rawValue: theme)?.colorScheme)
                 .overlay(alignment: .top) { EnergyFinishedBanner() }   // fin de la mesure d'énergie
+                .overlay { EnergyBenchOverlay() }                      // mesure automatique en cours
                 .onOpenURL { url in
                     // Réponse d'un raccourci ChatGPT…
                     if ShortcutBridge.shared.handle(url) { return }
