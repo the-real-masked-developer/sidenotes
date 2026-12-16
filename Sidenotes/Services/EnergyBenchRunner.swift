@@ -135,17 +135,17 @@ final class EnergyBenchRunner {
             setNavigation(.closed)
             try? await Task.sleep(for: .seconds(1.5))
             defaults.set(phase.engine == .metal, forKey: Self.metalKey)
-            canvas = nil
+            self.canvas = nil
             setNavigation(.open(document.id))
-            guard let canvas = await waitForCanvas(timeout: 15) else {
+            guard let page = await waitForCanvas(timeout: 15) else {
                 interrupted = "le carnet de test ne s'est pas ouvert"
                 break
             }
             // Le stylo (pas la gomme ni le lasso), puis première image, caches et miniatures avant le relevé.
-            if canvas.model.tool != .pen { canvas.model.tool = .pen }
+            if page.model.tool != .pen { page.model.tool = .pen }
             try? await Task.sleep(for: .seconds(2))
-            if info.pen == "?" { info.pen = Self.penDescription(canvas.gpenConfig()) }
-            let result = await writePhase(phase, canvas: canvas)
+            if info.pen == "?" { info.pen = Self.penDescription(page.gpenConfig()) }
+            let result = await writePhase(phase, canvas: page)
             phases.append(result)
             if !result.completed {
                 interrupted = stopRequested ? "arrêtée depuis le bandeau" : "l'app a quitté le premier plan ou la page a disparu"
