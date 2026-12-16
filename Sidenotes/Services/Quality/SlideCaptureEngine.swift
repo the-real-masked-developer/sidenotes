@@ -226,6 +226,15 @@ struct SlideCaptureEngine: Sendable {
     static let clearViewCooldown: Double = 60  // vue entièrement dégagée après épuisement du budget
     static let retryDelays: [Double] = [3, 7, 15] // bandes, netteté (RG-146)
     static let clearStreakRequired = 2
+    /// RG-181 : 2 observations concordantes pour une nouvelle diapo (règle d'origine). Quand
+    /// quelqu'un est devant l'écran, la vue doit en plus rester stable `occludedHold` secondes
+    /// (une silhouette mal découpée ou son ombre bougent), et `burstHold` après une rafale.
+    static let confirmations = 2
+    static let occludedHold: Double = 2
+    static let burstHold: Double = 10
+    /// Rafale : au moins `burstShots` nouvelles diapos prises en `burstWindow` secondes.
+    static let burstShots = 3
+    static let burstWindow: Double = 120
 
     private struct Reference: Sendable {
         var signature: [UInt8]
@@ -235,6 +244,12 @@ struct SlideCaptureEngine: Sendable {
 
     private var reference: Reference?
     private var candidate: Reference?
+    /// RG-181 : observations concordantes déjà vues pour le candidat (1 = le candidat seul),
+    /// et instant de sa première observation.
+    private var candidateStreak = 0
+    private var candidateSince: Double?
+    /// RG-181 : instants des dernières prises de nouvelles diapos (fenêtre anti-rafale).
+    private var recentShots: [Double] = []
     private var pending: (trigger: Trigger, view: Reference?)?
     private var fallback: Fallback?
     private var attempts = 0
@@ -278,7 +293,7 @@ struct SlideCaptureEngine: Sendable {
                                 measured: o.occlusion?.count == SlideChange.count)
         guard let reference else {
             lastScore = nil; lastScoreHidden = false
-            return confirm(current, as: .firstSlide, ready: o.ready)
+            return confirm(current, as: .firstSlide, ready: o.ready, time: o.time)
         }
         let limit = Self.validThreshold(threshold)
         let value = SlideVisibility.score(reference.signature, maskA: reference.mask, current.signature,
@@ -289,7 +304,7 @@ struct SlideCaptureEngine: Sendable {
         switch comparison {
         case .different:
             clearStreak = 0
-            return confirm(current, as: .newSlide, ready: o.ready)
+            return confirm(current, as: .newSlide, ready: o.ready, time: o.time)
         case .unknown:
             candidate = nil; clearStreak = 0
             return nil
@@ -306,16 +321,43 @@ struct SlideCaptureEngine: Sendable {
 
     /// Une étape de confirmation est en cours (pour l'anneau de progression).
     var confirming: Bool { candidate != nil || clearStreak > 0 }
+    /// Frein anti-rafale actif à l'instant `now` (diagnostic, tests).
+    func braking(at now: Double) -> Bool { Self.isBurst(recentShots, now: now) }
 
-    private mutating func confirm(_ current: Reference, as trigger: Trigger, ready: Bool) -> Trigger? {
+    private mutating func confirm(_ current: Reference, as trigger: Trigger, ready: Bool, time: Double) -> Trigger? {
         if let previous = candidate,
            SlideVisibility.compare(previous.signature, maskA: previous.mask, current.signature, maskB: current.mask) == .same {
-            guard ready else { candidate = current; return nil }
+            candidateStreak += 1
+            candidate = current
+            guard ready, stableEnough(previous, current, as: trigger, time: time) else { return nil }
             candidate = nil
+            candidateStreak = 0
+            candidateSince = nil
             return trigger
         }
         candidate = current
+        candidateStreak = 1
+        candidateSince = time
         return nil
+    }
+
+    /// RG-181 : 2 observations concordantes (règle d'origine). Pour une nouvelle diapo vue
+    /// alors que quelqu'un est devant l'écran, la vue doit aussi être restée stable 2 s, et 10 s
+    /// après une rafale de prises : une silhouette mal découpée ou son ombre ne passent plus pour
+    /// une diapo à chaque pause. Sans personne devant, rien ne change.
+    private func stableEnough(_ previous: Reference, _ current: Reference, as trigger: Trigger, time: Double) -> Bool {
+        guard candidateStreak >= Self.confirmations else { return false }
+        guard trigger == .newSlide else { return true }
+        let occluded = SlideVisibility.occludedFraction(previous.mask) > Self.clearOcclusion ||
+            SlideVisibility.occludedFraction(current.mask) > Self.clearOcclusion
+        guard occluded else { return true }
+        let held = time - (candidateSince ?? time)
+        return held >= (Self.isBurst(recentShots, now: time) ? Self.burstHold : Self.occludedHold)
+    }
+
+    /// Au moins `burstShots` prises de nouvelles diapos dans les `burstWindow` dernières secondes.
+    static func isBurst(_ shots: [Double], now: Double) -> Bool {
+        shots.filter { now - $0 <= burstWindow && now >= $0 }.count >= burstShots
     }
 
     private mutating func improvement(_ current: Reference, time: Double) -> Trigger? {
@@ -347,10 +389,13 @@ struct SlideCaptureEngine: Sendable {
         }
         pending = (trigger, view)
         candidate = nil
+        candidateStreak = 0
+        candidateSince = nil
         clearStreak = 0
         switch trigger {
         case .firstSlide, .newSlide:
             fallback = nil; attempts = 0; retries = 0; lastAttempt = time
+            recentShots = recentShots.filter { time - $0 <= Self.burstWindow } + [time]
         case .betterView:
             attempts += 1; lastAttempt = time
             if view?.measured == true, SlideVisibility.occludedFraction(view?.mask) <= Self.clearOcclusion { lastClearShot = time }
@@ -387,6 +432,8 @@ struct SlideCaptureEngine: Sendable {
     /// Cadre perdu, zoom, pause : la confirmation repart de zéro, la dernière prise est gardée.
     mutating func forgetObservations() {
         candidate = nil
+        candidateStreak = 0
+        candidateSince = nil
         clearStreak = 0
     }
 

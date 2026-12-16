@@ -37,6 +37,8 @@ final class CameraService: NSObject, ObservableObject {
     private var lastCourseAssessment: CoursePhotoAssessment?
     private var courseAttempts = 0
     private var pendingAutomatic = false
+    /// RG-181 : raison de la prise en cours (une reprise ou une meilleure vue vise la même diapo).
+    private var pendingTrigger: SlideCaptureEngine.Trigger?
     private var pendingDraftStore: CourseDraftStore?
     private var pendingAutoCrop = true
     var hasCourseDraft: Bool { courseDraft != nil || failedCourseDraft != nil || !courseAlternates.isEmpty }
@@ -328,6 +330,7 @@ final class CameraService: NSObject, ObservableObject {
             return
         }
         pendingAutomatic = automatic && continuous && courseDraftStore != nil && onCourseDraft != nil
+        pendingTrigger = trigger
         pendingDraftStore = pendingAutomatic ? courseDraftStore : nil
         pendingAutoCrop = courseAutoCrop
         stableSince = nil
@@ -642,6 +645,9 @@ final class CameraService: NSObject, ObservableObject {
                 return
             }
             let targetReference = pendingTargetSignature, targetQuad = pendingTargetQuad
+            // RG-181 : le moteur ne demande une reprise ou une meilleure vue que pour la diapo
+            // qu'il voit identique ; ce cliché ne doit jamais devenir une nouvelle diapo.
+            let sameSlide = pendingTrigger == .betterView || pendingTrigger == .retry
             Task { [weak self] in
                 let assessment = await Task.detached(priority: .userInitiated) {
                     CoursePhotoEvaluator.assess(data, liveReference: targetReference, liveAnchor: targetQuad)
@@ -655,7 +661,7 @@ final class CameraService: NSObject, ObservableObject {
                         self.exposureProfile.record(frequency: self.pendingFrequency, stripes: metrics.stripes,
                                                     reliable: actual && metrics.hasCrop && metrics.hasMask && metrics.obscured < 0.02)
                     }
-                    let recorded = self.acceptCourseDraft(draft, store: store, assessment: assessment)
+                    let recorded = self.acceptCourseDraft(draft, store: store, assessment: assessment, sameSlide: sameSlide)
                     self.engine.captureEnded(success: recorded)
                 } else {
                     self.engine.captureEnded(success: false)
@@ -692,7 +698,7 @@ final class CameraService: NSObject, ObservableObject {
     /// conservé ou doublon prouvé) ; false : rien n'est marqué comme pris.
     @discardableResult
     private func acceptCourseDraft(_ raw: CourseCaptureDraft, store: CourseDraftStore,
-                                   assessment: CoursePhotoAssessment?) -> Bool {
+                                   assessment: CoursePhotoAssessment?, sameSlide: Bool = false) -> Bool {
         var draft = raw
         // Un contour ambigu reste entier pour ne pas couper de texte. Le récepteur
         // reçoit le cadre choisi en post-traitement avec l'original inchangé.
@@ -705,14 +711,25 @@ final class CameraService: NSObject, ObservableObject {
             return false
         }
         if let current = courseDraft {
-            let same = assessment.flatMap { next in current.assessment.map { next.same(as: $0) } } == true
+            let proven = assessment.flatMap { next in current.assessment.map { next.same(as: $0) } } == true
+            // RG-181 : une reprise ou une meilleure vue vise la diapo en cours, que le moteur voit
+            // identique en direct. Ombre ou silhouette mal découpée peuvent faire échouer la preuve
+            // photo : ce cliché reste alors la même diapo, sauf texte clairement différent.
+            let conflicting = assessment.flatMap { next in
+                current.assessment.map { CourseTextEvidence.conflicts(next.text, $0.text) }
+            } == true
+            let same = proven || (sameSlide && !conflicting)
             // Un contour ou masque non mesuré ne prouve pas une identité :
             // conserver le nouveau contenu plutôt que l'éliminer silencieusement.
             if same {
                 courseAttempts += 1
-                if let assessment, let old = current.assessment, let oldMask = old.mask, let newMask = assessment.mask,
-                   assessment.metrics.improves(old.metrics), same,
-                   CoursePhotoIdentity.retainsCoverage(old: oldMask, new: newMask) {
+                let coverageKept: Bool = {
+                    guard let newMask = assessment?.mask, let oldMask = current.assessment?.mask else { return false }
+                    return CoursePhotoIdentity.retainsCoverage(old: oldMask, new: newMask)
+                }()
+                let unmeasured = assessment?.mask == nil || current.assessment?.mask == nil
+                if let assessment, let old = current.assessment, assessment.metrics.improves(old.metrics),
+                   coverageKept || (sameSlide && unmeasured) {
                     // Le candidat est déjà sur disque ; garder le meilleur UUID. Si
                     // la suppression échoue, l'ancien original reste récupérable.
                     if let logical = deliveredCourseLogical, let media = deliveredCourseMedia {
@@ -727,9 +744,10 @@ final class CameraService: NSObject, ObservableObject {
                     // il appartient à la chaîne de livraison jusqu'à sa persistance.
                     if deliveredCourseMedia != current.draft.id { try? current.store.remove(current.draft.id) }
                     publishCoursePreviewIfPossible()
-                } else if let assessment, let old = current.assessment, let oldMask = old.mask,
+                } else if courseAlternates.isEmpty, let assessment, let old = current.assessment, let oldMask = old.mask,
                           let newMask = assessment.mask,
                           !CoursePhotoIdentity.retainsCoverage(old: newMask, new: oldMask) {
+                    // RG-181 : une seule vue complémentaire par diapo (pas de série de doublons).
                     // Une autre région devient visible sans amélioration globale sûre.
                     // Attendre le meilleur cliché final avant d'envoyer ce secours.
                     draft.warning = "Vue complémentaire : une autre portion de la diapo est visible."

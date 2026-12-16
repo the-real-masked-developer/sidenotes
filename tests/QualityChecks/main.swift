@@ -1452,9 +1452,17 @@ struct CourseSimPerson {
     }
 }
 
+/// RG-181 : ombre portée sur l'écran (assombrit sans être dans le masque personne).
+struct CourseSimShadow {
+    var x: Double, y: Double, width: Double, height: Double
+    var factor: Double = 0.5
+    func covers(_ cx: Double, _ cy: Double) -> Bool { abs(cx - x) <= width / 2 && abs(cy - y) <= height / 2 }
+}
+
 struct CourseSimScene {
     var slide: CourseSimSlide
     var person: CourseSimPerson? = nil
+    var shadow: CourseSimShadow? = nil
     var bandAmplitude: Double = 0
     var photoStripes = 0
 }
@@ -1474,11 +1482,17 @@ struct CourseSimRenderer {
     }
 
     private mutating func base(_ scene: CourseSimScene) -> Base {
-        let key = "\(scene.slide.id)|" + (scene.person.map { "\($0.x)|\($0.width)|\($0.height)" } ?? "-")
+        let key = "\(scene.slide.id)|" + (scene.person.map { "\($0.x)|\($0.width)|\($0.height)" } ?? "-") +
+            (scene.shadow.map { "|\($0.x)|\($0.y)|\($0.width)|\($0.height)|\($0.factor)" } ?? "")
         if let cached = bases[key] { return cached }
         let w = SlideChange.width, h = SlideChange.height, dw = CourseSimSlide.dw, dh = CourseSimSlide.dh
         var detail = scene.slide.detail, cb = scene.slide.cb, cr = scene.slide.cr
         var mask = [UInt8](repeating: 0, count: w * h)
+        if let shadow = scene.shadow {
+            for y in 0..<dh { for x in 0..<dw where shadow.covers(Double(x) / 2, Double(y) / 2) {
+                detail[y * dw + x] = UInt8(Double(detail[y * dw + x]) * shadow.factor)
+            } }
+        }
         if let person = scene.person {
             for y in 0..<dh { for x in 0..<dw where person.covers(Double(x) / 2, Double(y) / 2) {
                 detail[y * dw + x] = UInt8(70 + ((x / 3 + y / 4) % 3) * 8)
@@ -2329,3 +2343,38 @@ func captureSensitivityChecks() {
     print("PASS: RG-180 capture sensitivity (rule fidelity, gauge scale, monotonic threshold, engine, simulated courses) · niveaux : " + levels.joined(separator: ", "))
 }
 captureSensitivityChecks()
+
+// RG-181 : plus de rafales de clichés de la même diapo quand quelqu'un est devant l'écran.
+func captureBurstChecks() {
+    require(!SlideCaptureEngine.isBurst([1, 2], now: 3) && SlideCaptureEngine.isBurst([1, 2, 3], now: 4) &&
+            !SlideCaptureEngine.isBurst([1, 2, 3], now: 130) && !SlideCaptureEngine.isBurst([5, 6, 7], now: 4),
+            "RG-181 : rafale = 3 prises dans les 2 dernières minutes")
+    let a = CourseSimSlide.make(id: 1, lines: 5), b = CourseSimSlide.make(id: 2, lines: 6), c = CourseSimSlide.make(id: 3, lines: 4)
+    // Prof qui marche devant l'écran, s'arrête 4 s à chaque place ; son ombre (non masquée) le suit.
+    func prof(_ t: Double) -> (CourseSimPerson, CourseSimShadow) {
+        let x = [20.0, 48, 70, 34, 58][Int(t / 4) % 5]
+        return (.init(x: x), .init(x: x + 10, y: 26, width: 10, height: 14))
+    }
+    let shadowed = runCourseSimulation(duration: 90) { t in
+        let (person, shadow) = prof(t)
+        return .init(slide: a, person: t >= 6 ? person : nil, shadow: t >= 6 ? shadow : nil)
+    }
+    let shots = shadowed.photos[1] ?? 0
+    require(shadowed.deliveredSlides() == [1] && shots <= 6,
+            "RG-181 : prof et son ombre devant la même diapo : pas de rafale (\(shots) clichés en 90 s)")
+    // Les vraies nouvelles diapos arrivent toujours, même avec le prof et son ombre devant.
+    let course = runCourseSimulation(duration: 120) { t in
+        let slide = t < 40 ? a : t < 80 ? b : c
+        let (person, shadow) = prof(t)
+        // Le prof s'arrête longtemps (12 s) après chaque changement de diapo.
+        let still = (t >= 40 && t < 52) || (t >= 80 && t < 92)
+        return still ? .init(slide: slide, person: .init(x: 20), shadow: .init(x: 30, y: 26, width: 10, height: 14))
+                     : .init(slide: slide, person: person, shadow: shadow)
+    }
+    require(course.deliveredSlides() == [1, 2, 3], "RG-181 : nouvelles diapos prises malgré le prof devant (\(course.deliveredSlides()))")
+    // Sans personne devant : règle d'origine (2 observations), aucune attente ajoutée.
+    let clean = runCourseSimulation(duration: 70) { t in .init(slide: t < 20 ? a : t < 40 ? b : c) }
+    require(clean.deliveredSlides() == [1, 2, 3] && clean.totalPhotos == 3, "RG-181 : sans personne, comportement inchangé")
+    print("PASS: RG-181 no capture bursts with a person and shadow in front, real slides still captured (\(shots) clichés en 90 s)")
+}
+captureBurstChecks()

@@ -3,6 +3,11 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## RG-181 — clichés en double de la même diapo (16/12/2026, Claude)
+- Retour sur v1.0.366 : iPhone en caméra déportée, quelqu'un devant l'écran → « un nouveau cliché environ toutes les secondes » dans le carnet. Lecture du code : les prises `.betterView`/`.retry` (le moteur voit la MÊME diapo en direct, secours 1,5/3/6… s) passent par `acceptCourseDraft`, dont la preuve photo `same(as:)` exige contour + masques + détails identiques ; ombre portée (non masquée) ou silhouette mal découpée la font échouer → « contenu distinct » → secours livré puis nouveau brouillon, à chaque essai. Aussi : ombre portée = changement à chaque pause du prof.
+- Correctifs : `CameraService` transmet la raison de la prise ; `.betterView`/`.retry` = même diapo sauf texte en conflit (`CourseTextEvidence.conflicts`), remplacement si meilleure (même sans masque mesuré), sinon jetée ; une seule vue complémentaire par diapo. `SlideCaptureEngine` : nouvelle diapo avec personne devant → stable 2 s (`occludedHold`), 10 s (`burstHold`) après 3 prises en 120 s ; sans personne, 2 observations (inchangé).
+- Simulateur : `CourseSimShadow` (ombre non masquée). ⏳ CI à confirmer ; à vérifier en vrai cours (iPhone déporté, prof devant, projecteur).
+
 ## RG-180 — sensibilité réglable de la capture des diapos (16/12/2026, Claude)
 - Demande : seuil de détection réglable « comme un test de micro », jauge en direct, retour au réglage d'origine.
 - `ChangeRegions.score` : règle commune des détecteurs (cellules ≥ total dans ≥ 2 régions ou une région dense) en mesure continue, ≥ 1 exactement quand la règle d'origine est vraie. `SlideChange.score`/`luminanceScore`, `CourseColorEvidence.score`, `CourseDetailEvidence.score`, `SlideVisibility.score` (masquée, nil si < 35 % visible) ; les anciennes fonctions `differs`/`compare` = mesure ≥ 1 (même coût grâce à `floor`). Particularité conservée : couleur sans translation assez visible = changement (`.infinity`).

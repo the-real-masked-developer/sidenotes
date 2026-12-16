@@ -32,6 +32,7 @@ Tu prends la diapo projetée en photo : elle arrive sur ta page, déjà recadré
 - Le moteur suit l'écran choisi, compare couleur, luminance et détails à 1 Hz, puis vérifie la photo par rapport au contenu réellement visé. Si le recadrage est incertain, il conserve la photo entière.
 - **Une personne devant l'écran n'est plus prise pour une nouvelle diapo.** Quand l'image change, l'app repère la silhouette du prof ou d'un passant et ne compare que la partie visible de la diapo. Les bandes de rafraîchissement et l'écran noir entre deux diapos sont ignorés.
 - **Cliché de secours** : si une nouvelle diapo apparaît pendant que le prof la cache, une photo est prise tout de suite, puis remplacée dès que la vue se dégage vraiment (tentatives espacées et limitées pour la batterie). Si le prof ne s'écarte jamais, le secours est gardé et envoyé à la diapo suivante.
+- **Pas de rafale quand quelqu'un est devant l'écran** (RG-181) : une photo prise pour obtenir une vue plus dégagée de la diapo, ou pour la reprendre, **remplace** la précédente si elle est meilleure, sinon elle est jetée. Elle n'arrive jamais comme une nouvelle diapo dans le carnet (une seule *vue complémentaire* au plus par diapo). Quand quelqu'un est devant, une nouvelle diapo doit rester stable 2 secondes, et 10 secondes après trois photos en deux minutes. L'ombre du prof sur l'écran ne déclenche donc plus une photo à chaque pause. Sans personne devant, rien ne change.
 - **Batterie** : écran assombri → aperçu figé et caméra ralentie (5 images/s), la détection continue. L'iPhone ne se verrouille pas pendant le cours ; si l'iPhone chauffe ou si une autre app prend la caméra, Sidenotes ralentit ou attend puis reprend tout seul.
 - Le remplacement après insertion et la fusion de deux clichés authentiques sont développés mais désactivés tant que le format de carnet v7 n'est pas validé. Ils conserveront les originaux et proposeront une vue séparée en cas d'incertitude. Les carnets ordinaires ne migrent pas automatiquement.
 - Résultat sur appareil, qualité, bandes et autonomie à vérifier ; aucune garantie universelle.
@@ -939,6 +940,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 16/12/2026 — **Correction : clichés en double de la même diapo** (RG-181). Avec l'iPhone en caméra déportée et quelqu'un devant l'écran, une photo arrivait environ chaque seconde. Les photos d'amélioration remplacent désormais la précédente au lieu de s'ajouter, et un frein évite les rafales quand quelqu'un est devant. Les nouvelles diapos sont toujours prises.
 
 - 16/12/2026 — **Mode cours : sensibilité de la capture réglable** (RG-180). Une jauge en direct montre le changement perçu, un curseur règle le seuil, et le bouton *Réglage d'origine* remet le comportement de départ. Les protections (prof masqué, bandes, écran noir) restent actives.
 
