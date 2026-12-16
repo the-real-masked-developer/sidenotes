@@ -255,23 +255,29 @@ struct FolderPartShape: Shape {
         func rounded(_ rect: CGRect, _ radius: CGFloat, continuous: Bool = false) -> Path {
             Path(roundedRect: rect, cornerRadius: radius * min(sx, sy), style: continuous ? .continuous : .circular)
         }
+        func shape(_ g: FolderGeometry.Rect, continuous: Bool = false) -> Path {
+            rounded(box(CGFloat(g.x), CGFloat(g.y), CGFloat(g.w), CGFloat(g.h)), CGFloat(g.r), continuous: continuous)
+        }
+        // Toutes les formes remplissent exactement le cadre 100 × 80 (même encombrement).
         switch part {
-        case .pochetteBody: return rounded(box(0, 10, 100, 70), 10)
+        case .pochetteBody: return shape(FolderGeometry.pochetteBody)
         case .pochetteFlap:
             var p = Path()
-            p.move(to: pt(0, 20))
-            p.addQuadCurve(to: pt(10, 10), control: pt(0, 10))
-            p.addLine(to: pt(90, 10))
-            p.addQuadCurve(to: pt(100, 20), control: pt(100, 10))
-            p.addLine(to: pt(56, 40))
-            p.addQuadCurve(to: pt(44, 40), control: pt(50, 43))
+            p.move(to: pt(0, 11.4))
+            p.addQuadCurve(to: pt(10, 0), control: pt(0, 0))
+            p.addLine(to: pt(90, 0))
+            p.addQuadCurve(to: pt(100, 11.4), control: pt(100, 0))
+            p.addLine(to: pt(56, 34.3))
+            p.addQuadCurve(to: pt(44, 34.3), control: pt(50, CGFloat(FolderGeometry.pochetteFlapBottom)))
             p.closeSubpath()
             return p
-        case .pochetteSnap: return Path(ellipseIn: box(46, 31, 8, 8))
-        case .tabsBack: return rounded(box(8, 2, 24, 20), 5)
-        case .tabsMiddle: return rounded(box(36, 6, 24, 16), 5)
-        case .tabsBody: return rounded(box(0, 14, 100, 66), 8)
-        case .binderBody: return rounded(box(0, 0, 100, 80), 6)
+        case .pochetteSnap:
+            let g = FolderGeometry.pochetteSnap
+            return Path(ellipseIn: box(CGFloat(g.x), CGFloat(g.y), CGFloat(g.w), CGFloat(g.h)))
+        case .tabsBack: return shape(FolderGeometry.tabsBack)
+        case .tabsMiddle: return shape(FolderGeometry.tabsMiddle)
+        case .tabsBody: return shape(FolderGeometry.tabsBody)
+        case .binderBody: return shape(FolderGeometry.binderBody)
         case .binderSpine:
             var p = Path()
             p.move(to: pt(6, 0))
@@ -287,12 +293,12 @@ struct FolderPartShape: Shape {
             var p = Path()
             for y: CGFloat in [20, 40, 60] { p.addEllipse(in: box(5.5, y - 3.5, 7, 7)) }
             return p
-        case .pebble: return rounded(box(0, 0, 100, 80), 28, continuous: true)
-        case .pebbleShine: return rounded(box(6, 5, 88, 22), 11, continuous: true)
-        case .boxBody: return rounded(box(6, 22, 88, 58), 4)
-        case .boxLid: return rounded(box(0, 6, 100, 18), 4)
-        case .boxHandle: return rounded(box(40, 32, 20, 7), 3.5)
-        case .boxLabel: return rounded(box(30, 47, 40, 24), 3)
+        case .pebble: return shape(FolderGeometry.pebble, continuous: true)
+        case .pebbleShine: return shape(FolderGeometry.pebbleShine, continuous: true)
+        case .boxBody: return shape(FolderGeometry.boxBody)
+        case .boxLid: return shape(FolderGeometry.boxLid)
+        case .boxHandle: return shape(FolderGeometry.boxHandle)
+        case .boxLabel: return shape(FolderGeometry.boxLabel)
         }
     }
 }
@@ -311,15 +317,10 @@ struct FolderShapeIcon: View {
         if style == "box" { return tone("#000000", 0.3) }
         return Collection2026.folderGlyphIsDark(hex) ? tone("#000000", 0.62) : Color.white.opacity(0.95)
     }
-    /// Centre et taille de l'icône, dans le repère 100 × 80.
+    /// Centre et cadre de l'icône, dans le repère 100 × 80 (`FolderGeometry.glyph`).
     private var glyphPlacement: (x: CGFloat, y: CGFloat, size: CGFloat) {
-        switch style {
-        case "pochette": return (50, 60, 20)
-        case "tabs": return (50, 48, 24)
-        case "binder": return (58, 40, 24)
-        case "pebble": return (50, 40, 26)
-        default: return (50, 59, 14)        // boîte : sur l'étiquette
-        }
+        let place = FolderGeometry.glyph(style)
+        return (CGFloat(place.x), CGFloat(place.y), CGFloat(place.size))
     }
 
     var body: some View {
@@ -341,6 +342,14 @@ struct FolderShapeIcon: View {
 
     @ViewBuilder private var parts: some View {
         switch style {
+        case "classic":
+            // Dossier historique (symbole Apple), dans le même cadre que les autres formes.
+            let color = Color(hex: hex)
+            Image(systemName: "folder.fill")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(LinearGradient(colors: [color.opacity(0.95), color.opacity(0.75)],
+                                                startPoint: .top, endPoint: .bottom))
         case "pochette":
             FolderPartShape(part: .pochetteBody).fill(fill)
             FolderPartShape(part: .pochetteFlap).fill(tone("#000000", 0.18))

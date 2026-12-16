@@ -264,6 +264,61 @@ enum ScienceGlyphs {
         return result.isEmpty ? nil : result
     }
 
+    /// Emprise réelle de ce qui est dessiné (les éléments « X » n'effacent qu'à l'intérieur) : courbes
+    /// échantillonnées, ellipses tournées exactes, demi-épaisseur des traits. Sert à centrer et à mettre
+    /// toutes les icônes à la même taille (`GlyphFit`).
+    static func visualBounds(_ elements: [Element]) -> (minX: Double, minY: Double, maxX: Double, maxY: Double)? {
+        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+        func add(_ x: Double, _ y: Double, _ padX: Double, _ padY: Double) {
+            minX = min(minX, x - padX); minY = min(minY, y - padY); maxX = max(maxX, x + padX); maxY = max(maxY, y + padY)
+        }
+        for element in elements where !element.clear {
+            let half = (element.stroke ?? 0) / 2
+            switch element.figure {
+            case .path(let commands, _):
+                var current = (x: 0.0, y: 0.0), start = (x: 0.0, y: 0.0)
+                for command in commands {
+                    switch command {
+                    case .move(let x, let y):
+                        current = (x, y); start = current; add(x, y, half, half)
+                    case .line(let x, let y):
+                        current = (x, y); add(x, y, half, half)
+                    case .quad(let cx, let cy, let x, let y):
+                        for k in 1...16 {
+                            let t = Double(k) / 16, u = 1 - t
+                            add(u * u * current.x + 2 * u * t * cx + t * t * x,
+                                u * u * current.y + 2 * u * t * cy + t * t * y, half, half)
+                        }
+                        current = (x, y)
+                    case .cubic(let ax, let ay, let bx, let by, let x, let y):
+                        for k in 1...24 {
+                            let t = Double(k) / 24, u = 1 - t
+                            add(u * u * u * current.x + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * x,
+                                u * u * u * current.y + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * y, half, half)
+                        }
+                        current = (x, y)
+                    case .close:
+                        current = start
+                    }
+                }
+            case .circle(let cx, let cy, let r):
+                add(cx, cy, r + half, r + half)
+            case .rect(let x, let y, let w, let h, _):
+                add(x, y, half, half); add(x + w, y + h, half, half)
+            case .ellipse(let cx, let cy, let rx, let ry, let degrees):
+                let a = degrees * Double.pi / 180
+                let ex = ((rx * cos(a)) * (rx * cos(a)) + (ry * sin(a)) * (ry * sin(a))).squareRoot()
+                let ey = ((rx * sin(a)) * (rx * sin(a)) + (ry * cos(a)) * (ry * cos(a))).squareRoot()
+                add(cx, cy, ex + half, ey + half)
+            }
+        }
+        guard minX.isFinite, maxX > minX, maxY > minY else { return nil }
+        return (minX, minY, maxX, maxY)
+    }
+
+    /// Emprises réelles, calculées une fois.
+    static let bounds: [String: (minX: Double, minY: Double, maxX: Double, maxY: Double)] = elements.compactMapValues(visualBounds)
+
     /// Emprise prudente (points de contrôle, demi-épaisseur du trait, plus grand rayon d'une ellipse).
     static func extent(_ elements: [Element]) -> (minX: Double, minY: Double, maxX: Double, maxY: Double) {
         var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity

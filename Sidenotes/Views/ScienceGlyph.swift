@@ -8,9 +8,12 @@ struct ScienceGlyph: View {
     var body: some View {
         Canvas { context, size in
             guard let elements = ScienceGlyphs.elements[name] else { return }
-            let s = min(size.width, size.height) / 24
-            context.translateBy(x: (size.width - 24 * s) / 2, y: (size.height - 24 * s) / 2)
-            context.scaleBy(x: s, y: s)
+            // Même encombrement que les autres icônes, centré sur le dessin réel (pas sur la grille 24 × 24).
+            let side = min(size.width, size.height)
+            let box = ScienceGlyphs.bounds[name] ?? (0, 0, 24, 24)
+            let fit = GlyphFit.placement(minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY, side: Double(side))
+            context.translateBy(x: (size.width - side) / 2 + CGFloat(fit.dx), y: (size.height - side) / 2 + CGFloat(fit.dy))
+            context.scaleBy(x: CGFloat(fit.scale), y: CGFloat(fit.scale))
             for element in elements {
                 let path = Self.path(element.figure)
                 context.blendMode = element.clear ? .destinationOut : .normal

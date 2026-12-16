@@ -168,6 +168,43 @@ function glyphSVG(art, uid){
   }
   return `<svg viewBox="0 0 24 24" aria-hidden="true"><defs>${defs}</defs>${body}</svg>`;
 }
+// Taille homogène et centrage optique (mêmes règles que GlyphFit.swift) : emprise réelle des éléments
+// dessinés (demi-trait compris, éléments X exclus), carré à 86 % du cadre, plus grand côté au plus le cadre,
+// puis décalage à mi-chemin vers le centre de masse de l'encre (borné à 6 % du cadre).
+const FIT={optical:.86,keyline:1,weight:.5,limit:.06,cache:{}};
+function fitScale(w,h){return Math.min(FIT.keyline/Math.max(w,h),FIT.optical/Math.sqrt(w*h));}
+function measureGlyph(art){
+  if(FIT.cache[art])return FIT.cache[art];
+  const NS="http://www.w3.org/2000/svg",host=document.createElementNS(NS,"svg");
+  host.setAttribute("viewBox","0 0 24 24");host.setAttribute("width","24");host.setAttribute("height","24");
+  host.style.cssText="position:absolute;left:-9999px;top:0";document.body.appendChild(host);
+  const parts=art.split(';').map(t=>t.trim()).filter(Boolean).map(t=>{
+    const clear=t[0]==='X',tok=clear?t.slice(1).trim():t,g=document.createElementNS(NS,"g");
+    g.innerHTML=glyphSVG(tok,"m").replace(/^<svg[^>]*>/,'').replace(/<\/svg>$/,'');host.appendChild(g);
+    const node=g.querySelector("path,circle,rect,ellipse");return {clear,node};
+  });
+  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;
+  for(const {clear,node} of parts){
+    if(clear||!node)continue;const b=node.getBBox(),sw=node.getAttribute("fill")==="none"?Number(node.getAttribute("stroke-width")||0)/2:0;
+    const m=node.getCTM&&node.transform.baseVal.length?node.transform.baseVal.consolidate().matrix:null;
+    let pts=[[b.x,b.y],[b.x+b.width,b.y],[b.x,b.y+b.height],[b.x+b.width,b.y+b.height]];
+    if(m)pts=pts.map(([x,y])=>[m.a*x+m.c*y+m.e,m.b*x+m.d*y+m.f]);
+    for(const [x,y] of pts){x0=Math.min(x0,x-sw);y0=Math.min(y0,y-sw);x1=Math.max(x1,x+sw);y1=Math.max(y1,y+sw);}
+  }
+  const w=x1-x0,h=y1-y0,k=fitScale(w,h),cx=(x0+x1)/2,cy=(y0+y1)/2,N=48;
+  let tot=0,sx=0,sy=0;const pt=host.createSVGPoint();
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+    pt.x=cx+((i+.5)/N-.5)/k;pt.y=cy+((j+.5)/N-.5)/k;let ink=false;
+    for(const {clear,node} of parts){if(!node)continue;
+      const loc=node.transform&&node.transform.baseVal.length?pt.matrixTransform(node.transform.baseVal.consolidate().matrix.inverse()):pt;
+      const filled=node.getAttribute("fill")!=="none"&&node.isPointInFill(loc),stroked=node.getAttribute("stroke")&&node.isPointInStroke(loc);
+      if(filled||stroked)ink=!clear;}
+    if(ink){tot++;sx+=(i+.5)/N;sy+=(j+.5)/N;}
+  }
+  host.remove();
+  const shift=v=>Math.min(FIT.limit,Math.max(-FIT.limit,(.5-v)*FIT.weight));
+  return FIT.cache[art]={cx,cy,k,dx:tot?shift(sx/tot):0,dy:tot?shift(sy/tot):0};
+}
 const FAM_NOTES={"Sarcelle":"Autour de la sarcelle, couleur 2026 (WGSN × Coloro).","Bleu lumineux":"Bleus lumineux, couleur annoncée pour 2027.","Terre radiante":"Terres chaudes, tendance 2028.","Fruits et fleurs":"Accents vifs et pastels expressifs.","Neutres doux":"Blancs cassés et gris chauds, à la façon de Cloud Dancer."};
 const PAL_NOTES={"Sarcelle 2026":"Sarcelle et ses voisins, deux accents chauds.","Bleu lumineux 2027":"Bleus francs, violets, un ambre pour contraster.","Terre radiante 2028":"Ocres, briques et mousse.","Chromatique":"Huit teintes régulières sur le cercle, même luminosité perçue.","Éditorial":"Les encres d'imprimerie : profondes et sobres.","Fruits et fleurs":"Cerise, framboise, fuchsia, mangue."};
 const W=595,H=842,PAPER="#F1EEE7",RISO="#F3EFE6";
@@ -245,17 +282,19 @@ document.getElementById("title").addEventListener("input",renderCovers);
 document.getElementById("families").innerHTML=Object.entries(DATA.covers).map(([f,list])=>`<div class="fam"><div><h3>${esc(f)}</h3><small>${esc(FAM_NOTES[f]||"")}</small></div><div class="chips8">${list.map(([n,h])=>`<div class="chip8"><i style="background:${h}"></i><span><b>${esc(n)}</b><em>${h}</em></span></div>`).join("")}</div></div>`).join("");
 const GLYPH={book:'<path d="M-9,-8h7a3,3 0 0 1 2,1a3,3 0 0 1 2,-1h7v16h-7a3,3 0 0 0 -2,1a3,3 0 0 0 -2,-1h-7z"/>',atom:'<g fill="none" stroke-width="2.2"><ellipse rx="11" ry="4.5"/><ellipse rx="11" ry="4.5" transform="rotate(60)"/><ellipse rx="11" ry="4.5" transform="rotate(-60)"/></g><circle r="2.6"/>',leaf:'<path d="M-9,9C-9,-4 -1,-10 10,-10C10,2 4,10 -9,9Z"/>',star:'<path d="M0,-11L3,-3.5L11,-3.4L4.7,1.6L7,9.5L0,4.8L-7,9.5L-4.7,1.6L-11,-3.4L-3,-3.5Z"/>',flask:'<path d="M-3,-11h6v7l7,13a2,2 0 0 1 -2,3h-16a2,2 0 0 1 -2,-3l7,-13z"/>',paw:'<ellipse cx="0" cy="5" rx="6" ry="5"/><circle cx="-7" cy="-3" r="2.6"/><circle cx="-2.5" cy="-8" r="2.6"/><circle cx="2.5" cy="-8" r="2.6"/><circle cx="7" cy="-3" r="2.6"/>'};
 let gid=0;
-function glyph(name,x,y,s,col){if(name.startsWith("sci.")){const ic=ICONS.find(i=>i.id===name),z=22*s;return glyphSVG(ic.art,"f"+(gid++)).replace('<svg viewBox="0 0 24 24"',`<svg x="${x-z/2}" y="${y-z/2}" width="${z}" height="${z}" viewBox="0 0 24 24" style="color:${col}"`);}return `<g transform="translate(${x},${y}) scale(${s})" fill="${col}" stroke="${col}">${GLYPH[name]}</g>`;}
+function glyph(name,x,y,z,col){if(name.startsWith("sci.")){const ic=ICONS.find(i=>i.id===name),f=measureGlyph(ic.art),k=z*f.k,tx=x+f.dx*z-k*f.cx,ty=y+f.dy*z-k*f.cy;return `<g transform="translate(${tx.toFixed(3)},${ty.toFixed(3)}) scale(${k.toFixed(4)})" style="color:${col}">${glyphSVG(ic.art,"f"+(gid++)).replace('<svg viewBox="0 0 24 24"','<svg width="24" height="24" viewBox="0 0 24 24" overflow="visible"')}</g>`;}const s=z/22;return `<g transform="translate(${x},${y}) scale(${s})" fill="${col}" stroke="${col}">${GLYPH[name]}</g>`;}
 function folder(style,c,g){
   const gc=lum(c)>0.6?mix(c,"#000000",.62):"rgba(255,255,255,.95)",sh=mix(c,"#000000",.18),hi=mix(c,"#FFFFFF",.18);
   const grad=`<defs><linearGradient id="g${c.slice(1)}${style}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${hi}"/><stop offset="1" stop-color="${c}"/></linearGradient></defs>`,F=`url(#g${c.slice(1)}${style})`;
   const shadow='filter="drop-shadow(0 3px 5px rgba(0,0,0,.18))"';
-  if(style==="classique")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><path d="M0,14a6,6 0 0 1 6,-6h26l8,8h54a6,6 0 0 1 6,6v50a6,6 0 0 1 -6,6h-88a6,6 0 0 1 -6,-6z" fill="${F}"/></g>${glyph(g,50,46,1.15,gc)}</svg>`;
-  if(style==="pochette")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="0" y="10" width="100" height="70" rx="10" fill="${F}"/><path d="M0,20a10,10 0 0 1 10,-10h80a10,10 0 0 1 10,10l-44,20a14,14 0 0 1 -12,0z" fill="${sh}"/><circle cx="50" cy="35" r="4" fill="#FBF9F4"/></g>${glyph(g,50,60,1,gc)}</svg>`;
-  if(style==="onglets")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="8" y="2" width="24" height="20" rx="5" fill="${mix(c,"#FFFFFF",.5)}"/><rect x="36" y="6" width="24" height="16" rx="5" fill="${mix(c,"#FFFFFF",.28)}"/><rect x="0" y="14" width="100" height="66" rx="8" fill="${F}"/></g>${glyph(g,50,48,1.15,gc)}</svg>`;
-  if(style==="classeur")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="0" y="0" width="100" height="80" rx="6" fill="${F}"/><path d="M6,0h12v80h-12a6,6 0 0 1 -6,-6v-68a6,6 0 0 1 6,-6z" fill="${mix(c,"#000000",.25)}"/>${[20,40,60].map(y=>`<circle cx="9" cy="${y}" r="3.5" fill="#FBF9F4"/>`).join("")}</g>${glyph(g,58,40,1.15,gc)}</svg>`;
-  if(style==="galet")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="0" y="0" width="100" height="80" rx="28" fill="${F}"/><rect x="6" y="5" width="88" height="22" rx="11" fill="#FFFFFF" opacity=".14"/></g>${glyph(g,50,40,1.25,gc)}</svg>`;
-  return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="6" y="22" width="88" height="58" rx="4" fill="${F}"/><rect x="0" y="6" width="100" height="18" rx="4" fill="${sh}"/><rect x="40" y="32" width="20" height="7" rx="3.5" fill="${mix(c,"#000000",.35)}"/><rect x="30" y="47" width="40" height="24" rx="3" fill="#FBF9F4" opacity=".95"/></g>${glyph(g,50,59,.72,mix(c,"#000000",.3))}</svg>`;
+  // Toutes les formes remplissent exactement le cadre 100 × 80 (FolderGeometry dans Collection2026.swift).
+  if(style==="classique")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><path transform="matrix(1 0 0 1.1111 0 -8.889)" d="M0,14a6,6 0 0 1 6,-6h26l8,8h54a6,6 0 0 1 6,6v50a6,6 0 0 1 -6,6h-88a6,6 0 0 1 -6,-6z" fill="${F}"/></g>${glyph(g,50,45,30,gc)}</svg>`;
+  if(style==="pochette")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="0" y="0" width="100" height="80" rx="10" fill="${F}"/><path d="M0,11.4Q0,0 10,0H90Q100,0 100,11.4L56,34.3Q50,37.7 44,34.3Z" fill="${sh}"/><circle cx="50" cy="28.6" r="4" fill="#FBF9F4"/></g>${glyph(g,50,59,26,gc)}</svg>`;
+  if(style==="onglets")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="8" y="0" width="24" height="20" rx="5" fill="${mix(c,"#FFFFFF",.5)}"/><rect x="36" y="4" width="24" height="16" rx="5" fill="${mix(c,"#FFFFFF",.28)}"/><rect x="0" y="12" width="100" height="68" rx="8" fill="${F}"/></g>${glyph(g,50,46,30,gc)}</svg>`;
+  if(style==="classeur")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="0" y="0" width="100" height="80" rx="6" fill="${F}"/><path d="M6,0h12v80h-12a6,6 0 0 1 -6,-6v-68a6,6 0 0 1 6,-6z" fill="${mix(c,"#000000",.25)}"/>${[20,40,60].map(y=>`<circle cx="9" cy="${y}" r="3.5" fill="#FBF9F4"/>`).join("")}</g>${glyph(g,59,40,30,gc)}</svg>`;
+  if(style==="galet")return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="0" y="0" width="100" height="80" rx="28" fill="${F}"/><rect x="6" y="5" width="88" height="22" rx="11" fill="#FFFFFF" opacity=".14"/></g>${glyph(g,50,40,30,gc)}</svg>`;
+  // Boîte d'archives : couvercle un peu plus large que la boîte (3 de chaque côté).
+  return `<svg viewBox="0 0 100 80">${grad}<g ${shadow}><rect x="3" y="17" width="94" height="63" rx="4" fill="${F}"/><rect x="0" y="0" width="100" height="19.5" rx="4" fill="${sh}"/><rect x="40" y="28" width="20" height="7.5" rx="3.75" fill="${mix(c,"#000000",.35)}"/><rect x="30" y="44" width="40" height="26" rx="3" fill="#FBF9F4" opacity=".95"/></g>${glyph(g,50,57,19,mix(c,"#000000",.3))}</svg>`;
 }
 const FSTYLES=[["classique","Classique","Le dossier actuel, inchangé."],["pochette","Pochette","Rabat et bouton pression."],["onglets","Onglets","Intercalaires qui dépassent."],["classeur","Classeur","Dos et anneaux."],["galet","Galet","Tuile douce, façon icône d'app."],["boite","Boîte d'archives","Couvercle, poignée, étiquette."]];
 const GL=["sci.microscope","sci.adn","sci.molecule","sci.planete","sci.crane","sci.erlenmeyer","sci.neurone","sci.cristal","sci.aimant","sci.compas","sci.champignon","sci.volcan"];

@@ -3,6 +3,13 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## Icônes de dossier homogènes (AUTO-39, DOS-21) — 16/12/2026, Claude, branche `claude/icones-homogenes` (contient autotest et mesure auto)
+- Demande : icônes homogènes en taille et en couleur, formes de dossier aussi, couvercle de la boîte à la bonne largeur, icône centrée (y compris effet d'optique).
+- `GlyphFit` (pur) : carré à 86 % du cadre, surface apparente commune, plus grand côté ≤ cadre ; centrage optique à mi-chemin vers la masse (≤ 6 %). `ScienceGlyphs.visualBounds/bounds`. `FolderGeometry` (Collection2026.swift) : rectangles partagés par `FolderPartShape`, toutes les formes au cadre 100 × 80, couvercle 0–100 sur boîte 3–97 ; places d'icône. Dossier classique dessiné par `FolderShapeIcon` (même cadre).
+- `VetGlyphArt` : pictogrammes vétérinaires en parties peintes séparément (l'ancien remplissage pair-impair global trouait les chevauchements : « taches » de la couleur du dossier), trous voulus évidés ; `GlyphMass` mesure le centre de masse (48 px, niveaux de gris) pour les trois types d'icône.
+- Maquette `collection-2026.html` alignée (mêmes règles, centrage par échantillonnage `isPointInFill`). Aperçu avant/après envoyé à l'utilisateur.
+- ⏳ CI à confirmer ; 📱 rendu réel (symboles Apple) à vérifier par l'utilisateur.
+
 ## Mesure d'énergie automatique (NRJ-04, AUTO-38) — 16/12/2026, Claude, branche `claude/mesure-auto` (contient l'autotest)
 - Demande : « je touche à rien, et les mêmes actions sont effectuées avec les deux moteurs ». Réglages › Pages › Mesure automatique (5/10/15 min par moteur).
 - `EnergyBenchRunner` : carnet de test créé (papier ligné, stylo), ouvert/fermé via `navigation` appliquée par `LibraryView` (comme `PhotoMode.openRequest`) ; moteur changé carnet fermé (les `PageCell` lisent le réglage à leur création) ; phases N→M→M→N, page vidée au début de chaque phase ; relevés `EnergyRecorder.sample(since:foreground:)` ; suppression du carnet (corbeille si écritures en attente) ; moteur d'origine et veille remis ; rapport `mesure-auto-*.txt` dans « Mesures d'énergie ».

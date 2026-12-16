@@ -4,44 +4,12 @@ import UniformTypeIdentifiers
 
 // MARK: - Tuiles
 
-/// Icône de dossier avec symbole ou emoji au centre.
+/// Icône de dossier avec symbole ou emoji au centre. Toutes les formes (y compris le dossier
+/// historique) occupent le même cadre 100 × 80 ; sur une couleur claire, l'icône passe en foncé.
 struct FolderIcon: View {
     let folder: LibraryFolder
     var body: some View {
-        let style = Collection2026.folderStyle(folder.style)
-        if style == "classic" {
-            classic
-        } else {
-            FolderShapeIcon(folder: folder, style: style)
-        }
-    }
-
-    /// Dossier historique. Sur une couleur claire de la collection 2026, l'icône passe en foncé
-    /// (les 12 couleurs historiques gardent leur icône blanche).
-    private var classic: some View {
-        let color = Color(hex: folder.colorHex)
-        let glyphColor = Collection2026.folderGlyphIsDark(folder.colorHex)
-            ? Color(hex: HexColor.mix(folder.colorHex, "#000000", 0.62)) : Color.white.opacity(0.95)
-        return ZStack {
-            Image(systemName: "folder.fill")
-                .resizable().scaledToFit()
-                .foregroundStyle(LinearGradient(colors: [color.opacity(0.95), color.opacity(0.75)], startPoint: .top, endPoint: .bottom))
-                .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
-            GeometryReader { g in
-                Group {
-                    if folder.iconIsEmoji {
-                        Text(folder.icon).font(.system(size: g.size.width * 0.3))
-                    } else {
-                        FolderGlyph(name: folder.icon)
-                            .fontWeight(.semibold)
-                            .foregroundStyle(glyphColor)
-                            .frame(width: g.size.width * 0.3, height: g.size.width * 0.3)
-                    }
-                }
-                .frame(width: g.size.width, height: g.size.height)
-                .offset(y: g.size.height * 0.06)
-            }
-        }
+        FolderShapeIcon(folder: folder, style: Collection2026.folderStyle(folder.style))
     }
 }
 

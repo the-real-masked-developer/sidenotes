@@ -184,3 +184,63 @@ enum Collection2026 {
     /// Icône foncée sur une couleur claire (les 12 couleurs historiques restent en icône blanche).
     static func folderGlyphIsDark(_ hex: String) -> Bool { HexColor.luminance(hex) > 0.6 }
 }
+
+/// Formes de dossier dans le repère 100 × 80 : rectangles arrondis et place de l'icône, partagés par le
+/// dessin (`FolderPartShape`) et les tests. Toutes les formes remplissent exactement le cadre.
+enum FolderGeometry {
+    struct Rect: Equatable, Sendable {
+        let x: Double, y: Double, w: Double, h: Double, r: Double
+        var maxX: Double { x + w }
+        var maxY: Double { y + h }
+    }
+    struct GlyphPlace: Equatable, Sendable {
+        let x: Double, y: Double, size: Double
+    }
+
+    static let pochetteBody = Rect(x: 0, y: 0, w: 100, h: 80, r: 10)
+    /// Pointe basse du rabat de la pochette (l'icône se place dessous).
+    static let pochetteFlapBottom = 37.7
+    static let pochetteSnap = Rect(x: 46, y: 24.6, w: 8, h: 8, r: 4)
+    static let tabsBack = Rect(x: 8, y: 0, w: 24, h: 20, r: 5)
+    static let tabsMiddle = Rect(x: 36, y: 4, w: 24, h: 16, r: 5)
+    static let tabsBody = Rect(x: 0, y: 12, w: 100, h: 68, r: 8)
+    static let binderBody = Rect(x: 0, y: 0, w: 100, h: 80, r: 6)
+    static let binderSpineWidth = 18.0
+    static let pebble = Rect(x: 0, y: 0, w: 100, h: 80, r: 28)
+    static let pebbleShine = Rect(x: 6, y: 5, w: 88, h: 22, r: 11)
+    /// Boîte d'archives : couvercle un peu plus large que la boîte (3 de chaque côté), comme un vrai couvercle.
+    static let boxLid = Rect(x: 0, y: 0, w: 100, h: 19.5, r: 4)
+    static let boxBody = Rect(x: 3, y: 17, w: 94, h: 63, r: 4)
+    static let boxHandle = Rect(x: 40, y: 28, w: 20, h: 7.5, r: 3.75)
+    static let boxLabel = Rect(x: 30, y: 44, w: 40, h: 26, r: 3)
+
+    /// Emprise de chaque forme dessinée (le dossier historique est un symbole Apple, mis au même cadre).
+    static func extent(_ style: String) -> Rect? {
+        let parts: [Rect]
+        switch style {
+        case "pochette": parts = [pochetteBody]
+        case "tabs": parts = [tabsBack, tabsMiddle, tabsBody]
+        case "binder": parts = [binderBody]
+        case "pebble": parts = [pebble]
+        case "box": parts = [boxLid, boxBody]
+        default: return nil
+        }
+        let minX = parts.map(\.x).min() ?? 0, minY = parts.map(\.y).min() ?? 0
+        let maxX = parts.map(\.maxX).max() ?? 0, maxY = parts.map(\.maxY).max() ?? 0
+        return Rect(x: minX, y: minY, w: maxX - minX, h: maxY - minY, r: 0)
+    }
+
+    /// Centre et cadre de l'icône : au centre de la partie libre de chaque forme, même cadre partout où
+    /// la place le permet (l'icône y prend son encombrement commun, `GlyphFit`).
+    static func glyph(_ style: String) -> GlyphPlace {
+        switch style {
+        case "classic": return GlyphPlace(x: 50, y: 45, size: 30)     // corps du dossier, sous l'onglet
+        case "pochette": return GlyphPlace(x: 50, y: 59, size: 26)    // sous le rabat
+        case "tabs": return GlyphPlace(x: 50, y: tabsBody.y + tabsBody.h / 2, size: 30)
+        case "binder": return GlyphPlace(x: (binderSpineWidth + 100) / 2, y: 40, size: 30)   // à droite du dos
+        case "pebble": return GlyphPlace(x: 50, y: 40, size: 30)
+        default: return GlyphPlace(x: boxLabel.x + boxLabel.w / 2, y: boxLabel.y + boxLabel.h / 2, size: 19)   // étiquette
+        }
+    }
+}
+

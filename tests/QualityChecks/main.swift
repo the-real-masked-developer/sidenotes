@@ -2570,3 +2570,83 @@ func energyBenchChecks() {
     print("PASS: AUTO-38 mesure d'énergie automatique : phases ABBA, écriture rejouée, totaux et rapport comparatif")
 }
 energyBenchChecks()
+
+// MARK: - Icônes de dossier homogènes (AUTO-39) : même encombrement, centrage, formes au même cadre
+
+func folderIconChecks() {
+    // Règle commune : un carré occupe `optical` du cadre, un dessin allongé garde la même surface
+    // apparente sans dépasser le cadre.
+    require(abs(GlyphFit.scale(width: 1, height: 1) - GlyphFit.optical) < 1e-12, "AUTO-39 : carré")
+    let wide = GlyphFit.box(aspect: 1.2)
+    require(abs(wide.width * wide.height - GlyphFit.optical * GlyphFit.optical) < 1e-9 && wide.width <= GlyphFit.keyline,
+            "AUTO-39 : symbole un peu plus large, même surface apparente")
+    let veryWide = GlyphFit.box(aspect: 2)
+    require(abs(veryWide.width - GlyphFit.keyline) < 1e-12 && veryWide.height < wide.height, "AUTO-39 : jamais plus large que le cadre")
+    require(GlyphFit.box(aspect: .nan) == (GlyphFit.optical, GlyphFit.optical) && GlyphFit.scale(width: 0, height: 3) == 1,
+            "AUTO-39 : proportions invalides")
+    let place = GlyphFit.placement(minX: 4, minY: 2, maxX: 12, maxY: 10, side: 100)
+    require(abs(place.scale * 8 - 86) < 1e-9 && abs(place.dx + place.scale * 8 - 50) < 1e-9 && abs(place.dy + place.scale * 6 - 50) < 1e-9,
+            "AUTO-39 : centre du dessin au centre du cadre")
+
+    // Centrage optique : à mi-chemin vers le centre de masse, décalage borné.
+    require(GlyphFit.opticalOffset(massX: 0.5, massY: 0.5) == (0, 0), "AUTO-39 : masse au centre, rien ne bouge")
+    let lean = GlyphFit.opticalOffset(massX: 0.6, massY: 0.45)
+    require(abs(lean.dx + 0.05) < 1e-12 && abs(lean.dy - 0.025) < 1e-12, "AUTO-39 : masse à droite et en haut, l'icône va à gauche et en bas")
+    require(GlyphFit.opticalOffset(massX: 0.9, massY: 0).dx == -GlyphFit.opticalLimit
+            && GlyphFit.opticalOffset(massX: 0.9, massY: 0).dy == GlyphFit.opticalLimit, "AUTO-39 : décalage borné")
+    require(GlyphFit.opticalOffset(massX: .nan, massY: 0.5) == (0, 0), "AUTO-39 : mesure invalide sans effet")
+
+    // Les 50 pictogrammes de sciences : emprise réelle, puis même encombrement et centrés.
+    var areas: [Double] = []
+    for glyph in ScienceGlyphs.all {
+        guard let elements = ScienceGlyphs.elements[glyph.id], let b = ScienceGlyphs.visualBounds(elements) else {
+            require(false, "AUTO-39 : emprise de \(glyph.id)"); continue
+        }
+        let prudent = ScienceGlyphs.extent(elements)
+        require(b.minX >= prudent.minX - 1e-9 && b.minY >= prudent.minY - 1e-9 && b.maxX <= prudent.maxX + 1e-9 && b.maxY <= prudent.maxY + 1e-9,
+                "AUTO-39 : emprise réelle dans l'emprise prudente (\(glyph.id))")
+        require(ScienceGlyphs.bounds[glyph.id]?.minX == b.minX, "AUTO-39 : emprise mémorisée (\(glyph.id))")
+        let fit = GlyphFit.placement(minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, side: 1)
+        let w = (b.maxX - b.minX) * fit.scale, h = (b.maxY - b.minY) * fit.scale
+        let left = b.minX * fit.scale + fit.dx, top = b.minY * fit.scale + fit.dy
+        require(left >= -1e-9 && top >= -1e-9 && left + w <= 1 + 1e-9 && top + h <= 1 + 1e-9, "AUTO-39 : \(glyph.id) dans son cadre")
+        require(abs(left + w / 2 - 0.5) < 1e-9 && abs(top + h / 2 - 0.5) < 1e-9, "AUTO-39 : \(glyph.id) centré sur son dessin")
+        // Soit l'encombrement commun, soit (dessin très allongé, comme la pipette) le plus grand côté au cadre.
+        let common = abs((w * h).squareRoot() - GlyphFit.optical) < 1e-9
+        let capped = abs(max(w, h) - GlyphFit.keyline) < 1e-9 && (w * h).squareRoot() < GlyphFit.optical
+        require(common || capped, "AUTO-39 : \(glyph.id) à l'encombrement commun ou limité par le cadre")
+        areas.append((w * h).squareRoot())
+    }
+    require(areas.count == 50 && areas.filter { abs($0 - GlyphFit.optical) < 1e-9 }.count >= 30,
+            "AUTO-39 : la plupart exactement au même encombrement")
+    // Éléments « X » sans effet sur l'emprise, ellipse tournée exacte.
+    let holes = ScienceGlyphs.parse("C 12 12 4;XC 12 12 9")!
+    require(ScienceGlyphs.visualBounds(holes)! == (8, 8, 16, 16), "AUTO-39 : un trou n'agrandit pas l'emprise")
+    let tilted = ScienceGlyphs.visualBounds(ScienceGlyphs.parse("L 12 12 6 2 90")!)!
+    require(abs(tilted.minX - 10) < 1e-9 && abs(tilted.maxY - 18) < 1e-9, "AUTO-39 : ellipse tournée d'un quart de tour")
+    let curve = ScienceGlyphs.visualBounds(ScienceGlyphs.parse("S 2 M0 10 C0 0 20 0 20 10")!)!
+    require(abs(curve.minY - 1.5) < 1e-9 && curve.minX == -1, "AUTO-39 : courbe échantillonnée (pas ses points de contrôle)")
+
+    // Formes de dossier : toutes au même cadre 100 × 80 ; boîte au couvercle à peine plus large.
+    for style in ["pochette", "tabs", "binder", "pebble", "box"] {
+        require(FolderGeometry.extent(style) == .init(x: 0, y: 0, w: 100, h: 80, r: 0), "AUTO-39 : \(style) remplit le cadre 100 × 80")
+    }
+    let lid = FolderGeometry.boxLid, body = FolderGeometry.boxBody
+    require(lid.x == body.x - 3 && lid.maxX == body.maxX + 3, "AUTO-39 : couvercle dépassant de 3 de chaque côté")
+    require(lid.w / body.w < 1.07 && lid.y == 0 && body.maxY == 80 && body.y < lid.maxY, "AUTO-39 : couvercle posé sur la boîte")
+    let handle = FolderGeometry.boxHandle, label = FolderGeometry.boxLabel
+    require(handle.x + handle.w / 2 == 50 && label.x + label.w / 2 == 50 && handle.maxY < label.y, "AUTO-39 : poignée et étiquette centrées")
+    // Place de l'icône : au centre de la partie libre, sans déborder.
+    let box = FolderGeometry.glyph("box")
+    require(box.x == 50 && box.y == label.y + label.h / 2 && box.size <= label.h && box.size <= label.w, "AUTO-39 : icône centrée sur l'étiquette")
+    let pochette = FolderGeometry.glyph("pochette")
+    require(pochette.y - pochette.size / 2 >= FolderGeometry.pochetteFlapBottom && pochette.y + pochette.size / 2 <= 80 - 4,
+            "AUTO-39 : icône de la pochette sous le rabat")
+    let binder = FolderGeometry.glyph("binder")
+    require(binder.x - binder.size / 2 >= FolderGeometry.binderSpineWidth + 4, "AUTO-39 : icône du classeur à droite du dos")
+    let tabs = FolderGeometry.glyph("tabs")
+    require(tabs.y - tabs.size / 2 >= FolderGeometry.tabsBody.y + 4, "AUTO-39 : icône des onglets dans le corps")
+    require(["classic", "tabs", "binder", "pebble"].allSatisfy { FolderGeometry.glyph($0).size == 30 }, "AUTO-39 : même cadre d'icône partout où la place le permet")
+    print("PASS: AUTO-39 icônes de dossier homogènes : encombrement commun, centrage, formes au même cadre, couvercle")
+}
+folderIconChecks()
