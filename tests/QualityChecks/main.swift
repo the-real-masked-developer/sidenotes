@@ -2249,14 +2249,14 @@ func captureSensitivityChecks() {
 
     // 3. Curseur ↔ seuil : 50 = origine, bornes ÷6 et ×6, aller-retour niveau ↔ mesure.
     require(CaptureSensitivity.threshold(level: 50) == 1 && CaptureSensitivity.threshold(level: .nan) == 1, "RG-180 : réglage d'origine = seuil 1")
-    require(abs(CaptureSensitivity.minimumThreshold - 1 / 6.034) < 0.01 && abs(CaptureSensitivity.maximumThreshold - 6.034) < 0.01, "RG-180 : bornes")
+    require(abs(CaptureSensitivity.minimumThreshold - 1 / 6.034) < 0.01 && abs(CaptureSensitivity.maximumThreshold - 66.29) < 0.05, "RG-180 : bornes (\(CaptureSensitivity.maximumThreshold))")
     require(CaptureSensitivity.threshold(level: 5) == CaptureSensitivity.minimumThreshold && CaptureSensitivity.threshold(level: 99) == CaptureSensitivity.maximumThreshold, "RG-180 : curseur borné")
-    for level in stride(from: 20.0, through: 80.0, by: 5) {
+    for level in stride(from: 20.0, through: 85.0, by: 5) {
         require(abs((CaptureSensitivity.level(score: CaptureSensitivity.threshold(level: level)) ?? -1) - level) < 1e-9, "RG-180 : jauge et curseur sur la même échelle (\(level))")
     }
     require(CaptureSensitivity.level(score: nil) == nil && CaptureSensitivity.level(score: 0) == 0 && CaptureSensitivity.level(score: .infinity) == 100 &&
             CaptureSensitivity.level(score: 1) == 50 && CaptureSensitivity.level(score: 1000) == 100, "RG-180 : jauge 0…100")
-    require(CaptureSensitivity.storedLevel(nil) == 50 && CaptureSensitivity.storedLevel(200.0) == 80 && CaptureSensitivity.storedLevel("x") == 50 &&
+    require(CaptureSensitivity.storedLevel(nil) == 50 && CaptureSensitivity.storedLevel(200.0) == 85 && CaptureSensitivity.storedLevel("x") == 50 &&
             CaptureSensitivity.storedLevel(Double.nan) == 50 && CaptureSensitivity.storedLevel(35.0) == 35, "RG-180 : réglage enregistré relu sans risque")
     require(SlideCaptureEngine.validThreshold(.nan) == 1 && SlideCaptureEngine.validThreshold(0) == 1 &&
             SlideCaptureEngine.validThreshold(100) == CaptureSensitivity.maximumThreshold, "RG-180 : seuil du moteur borné")
@@ -2280,11 +2280,11 @@ func captureSensitivityChecks() {
             require(false, "RG-180 : scène \(label) mesurable"); return
         }
         measured[label] = exact
-        levels.append("\(label) \(Int(CaptureSensitivity.level(score: exact) ?? -1))")
+        levels.append("\(label) \(Int(CaptureSensitivity.level(score: exact) ?? -1)) (mesure \(exact.isFinite ? String(format: "%.2f", exact) : "∞"))")
         require((exact >= 1) == (SlideVisibility.compare(base, maskA: nil, view.signature, maskB: mask) == .different),
                 "RG-180 : décision d'origine conservée (\(label))")
         var previous = true
-        for level in stride(from: 20.0, through: 80.0, by: 10) {
+        for level in stride(from: 20.0, through: 85.0, by: 5) {
             let different = SlideVisibility.compare(base, maskA: nil, view.signature, maskB: mask,
                                                     threshold: CaptureSensitivity.threshold(level: level)) == .different
             require(previous || !different, "RG-180 : moins sensible ne déclenche jamais plus (\(label), \(level))")
@@ -2292,6 +2292,8 @@ func captureSensitivityChecks() {
         }
     }
     require((measured["nouvelle diapo"] ?? 0) > (measured["une ligne ajoutée"] ?? .infinity), "RG-180 : une nouvelle diapo mesure plus qu'une ligne ajoutée")
+    let lineLevel = CaptureSensitivity.level(score: measured["une ligne ajoutée"]) ?? 100
+    require(lineLevel < CaptureSensitivity.levelRange.upperBound, "RG-180 : « Peu sensible » peut ignorer une ligne ajoutée (niveau \(lineLevel))")
     require((measured["même diapo"] ?? 1) < CaptureSensitivity.minimumThreshold && (measured["prof devant"] ?? 1) < CaptureSensitivity.minimumThreshold &&
             (measured["bandes"] ?? 1) < CaptureSensitivity.minimumThreshold, "RG-180 : même diapo, prof masqué et bandes sous le seuil le plus sensible")
 

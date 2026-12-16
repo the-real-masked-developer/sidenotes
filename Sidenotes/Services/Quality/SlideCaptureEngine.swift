@@ -453,21 +453,23 @@ enum PixelIndex {
 
 /// RG-180 — Sensibilité de la capture automatique, réglée par un curseur sur la même échelle
 /// que la jauge « changement perçu » (0…100, logarithmique comme un vu-mètre).
-/// Niveau 50 = règle d'origine (mesure normalisée 1). Bornes : seuil ÷6 (très sensible) à ×6.
+/// Niveau 50 = règle d'origine (mesure normalisée 1). Sous 50, une décade ≈ 38 niveaux (0,05 → 0) ;
+/// au-dessus, l'échelle s'étire jusqu'à 400 → 100 pour séparer une ligne ajoutée (≈ 20) d'une
+/// nouvelle diapo entière. Curseur 20…85 : seuil ÷6 (très sensible) à ×66 (peu sensible).
 enum CaptureSensitivity {
     static let key = "lecture.captureSensitivity"
     static let standardLevel: Double = 50
-    static let levelRange: ClosedRange<Double> = 20...80
+    static let levelRange: ClosedRange<Double> = 20...85
     static let minimumThreshold = threshold(level: 20)
-    static let maximumThreshold = threshold(level: 80)
-    /// Une décade de mesure ≈ 38 niveaux : 0,05 → 0, 1 → 50, 20 → 100.
-    private static let base: Double = 20
+    static let maximumThreshold = threshold(level: 85)
+    private static let lowBase: Double = 20
+    private static let highBase: Double = 400
 
     /// Seuil (mesure normalisée) d'un niveau de curseur ; hors bornes ou invalide : règle d'origine.
     static func threshold(level: Double) -> Double {
         guard level.isFinite else { return 1 }
         let l = min(max(level, levelRange.lowerBound), levelRange.upperBound)
-        return pow(base, (l - standardLevel) / standardLevel)
+        return pow(l < standardLevel ? lowBase : highBase, (l - standardLevel) / standardLevel)
     }
 
     /// Niveau affiché (0…100) d'une mesure ; nil si inconnue.
@@ -475,6 +477,7 @@ enum CaptureSensitivity {
         guard let score, !score.isNaN else { return nil }
         guard score > 0 else { return 0 }
         guard score.isFinite else { return 100 }
+        let base = score < 1 ? lowBase : highBase
         return min(100, max(0, standardLevel + standardLevel * log(score) / log(base)))
     }
 
