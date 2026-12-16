@@ -215,14 +215,15 @@ final class EnergyBenchRunner {
                     canvas.clearReplayPage(target.destination)
                     try? await Task.sleep(for: .milliseconds(500))
                 }
-                script = EnergyBenchScript.page(width: Double(target.page.width), height: Double(target.page.height))
+                // Seulement la partie visible de la page, comme une main qui écrit à l'écran.
+                script = EnergyBenchScript.page(width: Double(target.area.width), height: Double(target.area.height))
                 next = 0
                 guard !script.isEmpty else { completed = false; break }
             }
             let stroke = script[next]
             next += 1
             try? await Task.sleep(for: .seconds(stroke.pause))
-            if await replay(stroke, engine: canvas.gpen, destination: target.destination) { strokes += 1 }
+            if await replay(stroke, engine: canvas.gpen, destination: target.destination, origin: target.area.origin) { strokes += 1 }
             if Date().timeIntervalSince(lastSample) >= EnergyTraceReport.interval {
                 samples.append(EnergyRecorder.sample(since: start, foreground: true))
                 lastSample = Date()
@@ -235,11 +236,13 @@ final class EnergyBenchRunner {
 
     /// Un trait rejoué au rythme de l'écran (120 images/s) : à chaque image, les échantillons arrivés
     /// depuis l'image précédente (comme les touchers coalescés d'iOS) et deux points anticipés.
-    private func replay(_ stroke: EnergyBenchStroke, engine: GPenTEngine, destination: GPenTEngine.Destination) async -> Bool {
+    private func replay(_ stroke: EnergyBenchStroke, engine: GPenTEngine, destination: GPenTEngine.Destination,
+                        origin area: CGPoint) async -> Bool {
         guard let first = stroke.samples.first else { return false }
         let origin = ProcessInfo.processInfo.systemUptime
         func sample(_ s: EnergyBenchSample) -> GPenTEngine.ReplaySample {
-            GPenTEngine.ReplaySample(point: CGPoint(x: s.x, y: s.y), time: origin + s.t, pressure: CGFloat(s.pressure))
+            GPenTEngine.ReplaySample(point: CGPoint(x: area.x + s.x, y: area.y + s.y), time: origin + s.t,
+                                     pressure: CGFloat(s.pressure))
         }
         guard engine.replayBegin(sample(first), destination: destination) else { return false }
         let clock = ContinuousClock()

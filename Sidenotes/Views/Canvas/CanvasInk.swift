@@ -129,8 +129,8 @@ extension NotebookCanvas.Coordinator {
     }
 
     /// Mesure d'énergie automatique : la page visible la plus haute, préparée comme sous un toucher du
-    /// stylet, et la zone de la page (repère du moteur d'écriture).
-    func gpenReplayTarget() -> (destination: GPenTEngine.Destination, page: CGRect)? {
+    /// stylet, et la partie de cette page visible à l'écran (repère du moteur d'écriture).
+    func gpenReplayTarget() -> (destination: GPenTEngine.Destination, area: CGRect)? {
         guard !baking, let scroll, !scroll.isZooming, abs(scroll.zoomScale - 1) < 0.0001 else { return nil }
         let visible = cells.values.filter { $0.convert($0.bounds, to: scroll).intersects(scroll.bounds) }
         guard let cell = visible.min(by: { $0.convert($0.bounds, to: scroll).minY < $1.convert($1.bounds, to: scroll).minY })
@@ -138,11 +138,12 @@ extension NotebookCanvas.Coordinator {
         if !cell.markerSource.metalAppendPending || model.tool != .pen || model.dashed {
             cell.cancelLiveHandoff()
         }
+        let visible = scroll.convert(scroll.bounds, to: cell.coordinateView).intersection(cell.coordinateView.bounds)
+        guard !visible.isNull, visible.width >= 200, visible.height >= 200 else { return nil }
         let destination = GPenTEngine.Destination(
             ink: cell.ink, coordinateView: cell.coordinateView, preview: cell.capture,
-            zoom: max(zoom, 0.01), markerSource: cell.markerSource,
-            viewport: scroll.convert(scroll.bounds, to: cell.coordinateView).intersection(cell.coordinateView.bounds))
-        return (destination, cell.coordinateView.bounds)
+            zoom: max(zoom, 0.01), markerSource: cell.markerSource, viewport: visible)
+        return (destination, visible)
     }
 
     /// Mesure d'énergie automatique : page de test pleine, tout est effacé (comme une page neuve).
