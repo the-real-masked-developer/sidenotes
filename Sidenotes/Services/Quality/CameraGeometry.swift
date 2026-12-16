@@ -167,13 +167,15 @@ enum CourseColorEvidence {
 
     /// RG-180 : mesure continue (1 = règle d'origine), minimum sur les translations d'une cellule.
     /// `floor` : arrêt dès que le minimum passe dessous (même coût que la décision d'origine).
-    /// Aucune translation assez visible : changement non exclu (`.infinity`), comme avant.
+    /// Aucune translation assez visible : changement non exclu (`.infinity`), comme avant ;
+    /// `unmeasurable` permet à un appelant (RG-181, zone loin des personnes) de l'ignorer.
     static func score(_ a: [UInt8], _ b: [UInt8], maskA: [UInt8]? = nil, maskB: [UInt8]? = nil,
-                      floor: Double = 0) -> Double {
+                      floor: Double = 0, unmeasurable: Double = .infinity) -> Double {
         let n = SlideChange.count
         guard SlideChange.hasColor(a), SlideChange.hasColor(b),
               maskA.map({ $0.count == n }) ?? true, maskB.map({ $0.count == n }) ?? true else { return 0 }
         var best = Double.infinity
+        var measured = false
         let w = SlideChange.width, h = SlideChange.height
         // Échantillonnage sous-pixel et translation d'une cellule : même stratégie
         // que pour la luminance. Estimer seulement une faible dérive globale.
@@ -189,6 +191,7 @@ enum CourseColorEvidence {
                     }
                 }
                 guard deltasU.count >= n / 2 else { continue }
+                measured = true
                 let u = max(-8, min(8, deltasU.sorted()[deltasU.count / 2]))
                 let v = max(-8, min(8, deltasV.sorted()[deltasV.count / 2]))
                 var tiles = [Int](repeating: 0, count: ((w + 7) / 8) * ((h + 7) / 8))
@@ -207,7 +210,7 @@ enum CourseColorEvidence {
                 if best < floor { return best }
             }
         }
-        return best
+        return measured ? best : unmeasurable
     }
 }
 

@@ -1057,8 +1057,11 @@ require(LectureSlotInsertion.moving(fullSlots, from: 2, to: 2) == fullSlots, "sa
 print("PASS: ordered lecture slot insertion")
 
 // MARK: RG-51 — Grande plume : correction de l'angle et des voisins, préfixe stable
-let wideCorner = (0...20).map { CGPoint(x: 20 + 2 * CGFloat($0), y: 28 + 0.6 * CGFloat($0)) }
-    + (1...20).map { CGPoint(x: 60 - 2 * CGFloat($0), y: 40 + 0.6 * CGFloat($0)) }
+// Construit en deux boucles typées : même géométrie, et le compilateur Linux la vérifie vite.
+var wideCornerPoints: [CGPoint] = []
+for i in 0...20 { wideCornerPoints.append(CGPoint(x: 20 + 2 * CGFloat(i), y: 28 + 0.6 * CGFloat(i))) }
+for i in 1...20 { wideCornerPoints.append(CGPoint(x: 60 - 2 * CGFloat(i), y: 40 + 0.6 * CGFloat(i))) }
+let wideCorner = wideCornerPoints
 var wideArc: [CGFloat] = [0]
 for i in 1..<wideCorner.count { wideArc.append(wideArc[i-1] + GPenTMath.distance(wideCorner[i-1], wideCorner[i])) }
 for nominal in [CGFloat(14), 20, 40, 100, 300] {

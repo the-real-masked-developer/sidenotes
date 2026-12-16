@@ -82,7 +82,7 @@ enum SlideVisibility {
     /// (1 = règle d'origine ; nil = trop masqué pour conclure). Plus grande des mesures de
     /// luminance, couleur et détails fins. `floor` : seuil de décision, calcul écourté au-delà.
     static func score(_ a: [UInt8], maskA: [UInt8]?, _ b: [UInt8], maskB: [UInt8]?,
-                      floor: Double = 0) -> Double? {
+                      floor: Double = 0, unmeasurableColor: Double = .infinity) -> Double? {
         guard SlideChange.valid(a), SlideChange.valid(b), a.count == b.count else { return nil }
         let ma = normalized(maskA), mb = normalized(maskB)
         guard ma != nil || mb != nil else { return SlideChange.score(a, b, floor: floor) }
@@ -92,7 +92,7 @@ enum SlideVisibility {
         guard Double(visible) >= Double(n) * minimumVisible else { return nil }
         var best = luminanceScore(Array(a.prefix(n)), Array(b.prefix(n)), maskA: ma, maskB: mb, floor: floor)
         if floor > 0, best >= floor { return best }
-        best = max(best, CourseColorEvidence.score(a, b, maskA: ma, maskB: mb, floor: floor))
+        best = max(best, CourseColorEvidence.score(a, b, maskA: ma, maskB: mb, floor: floor, unmeasurable: unmeasurableColor))
         if floor > 0, best >= floor { return best }
         return max(best, CourseDetailEvidence.score(a, b, maskA: ma, maskB: mb, floor: floor))
     }
@@ -350,18 +350,28 @@ struct SlideCaptureEngine: Sendable {
         if SlideVisibility.compare(previous.signature, maskA: previous.mask, current.signature, maskB: current.mask) == .same {
             return true
         }
-        guard trigger == .newSlide, Self.occluded(previous, current), !changeOnlyNearPeople(current) else { return false }
-        return SlideVisibility.compare(previous.signature, maskA: Self.widened(previous.mask),
-                                       current.signature, maskB: Self.widened(current.mask)) == .same
+        guard trigger == .newSlide, Self.occluded(previous, current), !changeOnlyNearPeople(current),
+              let far = Self.farScore(previous, current, floor: 1) else { return false }
+        return far < 1
     }
 
     private static func occluded(_ a: Reference, _ b: Reference) -> Bool {
         SlideVisibility.occludedFraction(a.mask) > clearOcclusion || SlideVisibility.occludedFraction(b.mask) > clearOcclusion
     }
 
-    /// Masque élargi d'une zone de `nearPersonRadius` cases autour des personnes.
-    private static func widened(_ mask: [UInt8]?) -> [UInt8]? {
-        mask.map { SlideVisibility.dilated($0, radius: nearPersonRadius) }
+    /// Mesure du changement en écartant une zone autour des personnes des deux vues : la plus
+    /// large possible (12, 6 puis 3 cases) qui laisse assez de diapo visible ; nil sinon.
+    private static func farScore(_ a: Reference, _ b: Reference, floor: Double) -> Double? {
+        for radius in [nearPersonRadius, nearPersonRadius / 2, nearPersonRadius / 4] where radius > 0 {
+            let ma = a.mask.map { SlideVisibility.dilated($0, radius: radius) }
+            let mb = b.mask.map { SlideVisibility.dilated($0, radius: radius) }
+            // Couleur non mesurable sur cette zone réduite : elle ne compte pas (luminance et détails décident).
+            if let value = SlideVisibility.score(a.signature, maskA: ma, b.signature, maskB: mb, floor: floor,
+                                                 unmeasurableColor: 0) {
+                return value
+            }
+        }
+        return nil
     }
 
     /// RG-181 : 2 observations concordantes (règle d'origine). Pour une nouvelle diapo vue
@@ -381,10 +391,8 @@ struct SlideCaptureEngine: Sendable {
     private func changeOnlyNearPeople(_ current: Reference) -> Bool {
         guard let reference else { return false }
         let limit = Self.validThreshold(threshold)
-        guard let far = SlideVisibility.score(reference.signature, maskA: Self.widened(reference.mask),
-                                              current.signature, maskB: Self.widened(current.mask), floor: limit) else {
-            return true   // presque tout est près d'une personne : aucune preuve d'une nouvelle diapo
-        }
+        // Personne trop grande pour juger loin d'elle : règle normale (ne jamais rater une diapo).
+        guard let far = Self.farScore(reference, current, floor: limit) else { return false }
         return far < limit
     }
 
