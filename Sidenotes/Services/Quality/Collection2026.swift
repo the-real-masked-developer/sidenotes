@@ -230,16 +230,16 @@ enum FolderGeometry {
         return Rect(x: minX, y: minY, w: maxX - minX, h: maxY - minY, r: 0)
     }
 
-    /// Centre et cadre de l'icône : au centre de la partie libre de chaque forme, même cadre partout où
-    /// la place le permet (l'icône y prend son encombrement commun, `GlyphFit`).
+    /// Centre et cadre de l'icône : au centre de la partie libre de chaque forme ; cadres d'origine (l'icône
+    /// y prend son encombrement commun, `GlyphFit`, sans être agrandie).
     static func glyph(_ style: String) -> GlyphPlace {
         switch style {
         case "classic": return GlyphPlace(x: 50, y: 45, size: 30)     // corps du dossier, sous l'onglet
-        case "pochette": return GlyphPlace(x: 50, y: 59, size: 26)    // sous le rabat
-        case "tabs": return GlyphPlace(x: 50, y: tabsBody.y + tabsBody.h / 2, size: 30)
-        case "binder": return GlyphPlace(x: (binderSpineWidth + 100) / 2, y: 40, size: 30)   // à droite du dos
-        case "pebble": return GlyphPlace(x: 50, y: 40, size: 30)
-        default: return GlyphPlace(x: boxLabel.x + boxLabel.w / 2, y: boxLabel.y + boxLabel.h / 2, size: 19)   // étiquette
+        case "pochette": return GlyphPlace(x: 50, y: 59, size: 20)    // sous le rabat
+        case "tabs": return GlyphPlace(x: 50, y: tabsBody.y + tabsBody.h / 2, size: 24)
+        case "binder": return GlyphPlace(x: (binderSpineWidth + 100) / 2, y: 40, size: 24)   // à droite du dos
+        case "pebble": return GlyphPlace(x: 50, y: 40, size: 26)
+        default: return GlyphPlace(x: boxLabel.x + boxLabel.w / 2, y: boxLabel.y + boxLabel.h / 2, size: 14)   // étiquette
         }
     }
 }

@@ -2585,7 +2585,7 @@ func folderIconChecks() {
     require(GlyphFit.box(aspect: .nan) == (GlyphFit.optical, GlyphFit.optical) && GlyphFit.scale(width: 0, height: 3) == 1,
             "AUTO-39 : proportions invalides")
     let place = GlyphFit.placement(minX: 4, minY: 2, maxX: 12, maxY: 10, side: 100)
-    require(abs(place.scale * 8 - 86) < 1e-9 && abs(place.dx + place.scale * 8 - 50) < 1e-9 && abs(place.dy + place.scale * 6 - 50) < 1e-9,
+    require(abs(place.scale * 8 - 100 * GlyphFit.optical) < 1e-9 && abs(place.dx + place.scale * 8 - 50) < 1e-9 && abs(place.dy + place.scale * 6 - 50) < 1e-9,
             "AUTO-39 : centre du dessin au centre du cadre")
 
     // Centrage optique : à mi-chemin vers le centre de masse, décalage borné.
@@ -2646,7 +2646,9 @@ func folderIconChecks() {
     require(binder.x - binder.size / 2 >= FolderGeometry.binderSpineWidth + 4, "AUTO-39 : icône du classeur à droite du dos")
     let tabs = FolderGeometry.glyph("tabs")
     require(tabs.y - tabs.size / 2 >= FolderGeometry.tabsBody.y + 4, "AUTO-39 : icône des onglets dans le corps")
-    require(["classic", "tabs", "binder", "pebble"].allSatisfy { FolderGeometry.glyph($0).size == 30 }, "AUTO-39 : même cadre d'icône partout où la place le permet")
+    require(["classic": 30.0, "pochette": 20, "tabs": 24, "binder": 24, "pebble": 26, "box": 14].allSatisfy { FolderGeometry.glyph($0.key).size == $0.value },
+            "AUTO-39 : cadres d'icône d'origine (homogénéiser sans agrandir)")
+    require(GlyphFit.optical == 0.74 && GlyphFit.keyline == 0.92, "AUTO-39 : référence = taille moyenne des pictogrammes de sciences")
     print("PASS: AUTO-39 icônes de dossier homogènes : encombrement commun, centrage, formes au même cadre, couvercle")
 }
 folderIconChecks()

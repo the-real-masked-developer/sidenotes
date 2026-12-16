@@ -3,10 +3,12 @@ import Foundation
 /// Taille homogène des icônes de dossier (symboles Apple, pictogrammes maison) : même encombrement
 /// visuel pour toutes, centrées sur leur dessin réel et non sur leur grille. Calculs purs (QualityChecks).
 enum GlyphFit {
-    /// Côté qu'occupe une icône carrée, en fraction du cadre.
-    static let optical = 0.86
-    /// Plus grand côté autorisé (une icône allongée ne déborde jamais du cadre).
-    static let keyline = 1.0
+    /// Côté qu'occupe une icône carrée, en fraction du cadre : la taille moyenne des 50 pictogrammes de
+    /// sciences, prise comme référence (homogénéiser sans agrandir ; les symboles Apple, qui remplissaient
+    /// tout le cadre, les rejoignent).
+    static let optical = 0.74
+    /// Plus grand côté autorisé : l'étendue des pictogrammes les plus allongés (pipette, ressort).
+    static let keyline = 0.92
 
     /// Échelle d'un dessin de largeur `w` et de hauteur `h` (unités du dessin) vers un cadre de côté 1 :
     /// même surface apparente qu'un carré d'`optical`, plus grand côté limité à `keyline`.
