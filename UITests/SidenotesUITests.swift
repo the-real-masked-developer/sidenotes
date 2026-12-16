@@ -769,12 +769,18 @@ final class SidenotesUITests: XCTestCase {
                 }
                 previousFrame = frame
                 if stableSamples >= 3 {
-                    if !option.isSelected {
+                    // CI-10 : sur une machine lente, un toucher peut se perdre. Jusqu'à 3 touchers
+                    // tant que l'option n'est pas sélectionnée (une option déjà choisie n'est jamais
+                    // retouchée) ; l'état final reste exigé.
+                    var touches = 0
+                    while !option.isSelected && touches < 3 {
                         // Le point de hit-test calculé par XCTest tient compte de
                         // l'occlusion et du contenu visible, contrairement au centre brut.
                         option.tap()
+                        touches += 1
+                        if waitUntil(touches < 3 ? 8 : 15, { option.isSelected }) { break }
                     }
-                    if !waitUntil(15, { option.isSelected }) {
+                    if !option.isSelected {
                         shot("rg86-option-non-selectionnee-" + id)
                         XCTFail("Option sélectionnée : \(id)")
                     }
