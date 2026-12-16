@@ -87,6 +87,9 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
     private var lastMetalOfferTime: CFTimeInterval?
     private var energyProfile: EnergyProfile = .balanced
     private var deferredSample: Sample?
+    /// RG-179 : points anticipés par iOS, pour l'aperçu seulement (jamais dans le trait final).
+    private var predicted: [Sample] = []
+    private var lastReferenceTime: CFTimeInterval?
     private var metalPreview: (any LiveInkPreviewSession)?
 
     override init() {
@@ -115,25 +118,35 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func configureFrameRate(_ link: CADisplayLink) {
-        let available = target?.coordinateView.window?.screen.maximumFramesPerSecond ?? 60
-        let metal = metalPreview != nil
-        let fps = Float(LiveStrokeCadence.preferredFPS(metal: metal,
-            profileFPS: energyProfile.previewFPS, displayFPS: available,
-            endurance: energyProfile == .endurance))
+        let fps = Float(previewFPS())
         // Demander la cadence cible pendant les seules frames avec
         // des points nouveaux. iOS garde la décision ProMotion finale.
         link.preferredFrameRateRange = CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
+    }
+
+    /// Cadence de l'aperçu du geste en cours. Metal : RG-142/RG-151. Aperçu natif (RG-179) :
+    /// cadence de l'écran, sauf Autonomie maximale, page composée ou surligneur (rendu plus lourd).
+    private func previewFPS() -> Int {
+        let available = target?.coordinateView.window?.screen.maximumFramesPerSecond ?? 60
+        if metalPreview != nil {
+            return LiveStrokeCadence.preferredFPS(metal: true, profileFPS: energyProfile.previewFPS,
+                                                  displayFPS: available, endurance: energyProfile == .endurance)
+        }
+        let heavy = target?.markerSource.needsComposite == true || config?.nib == .marker
+        return LiveStrokeCadence.referenceFPS(profileFPS: energyProfile.previewFPS, displayFPS: available,
+                                              endurance: energyProfile == .endurance, composite: heavy)
     }
 
     private func stopFrameLink() {
         frameLink?.invalidate()
         frameLink = nil
         lastMetalOfferTime = nil
+        lastReferenceTime = nil
     }
 
     fileprivate func flushPreview() {
         frameLink?.isPaused = true
-        show([])
+        show()
     }
 
     func prepareCalibration(type: PKInk.InkType) {
@@ -214,8 +227,14 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
     private func settleAvailable() {
         guard let c = config, let target else { return }
         let lookahead = c.nib == .marker ? 1 : (c.nib == .fountain && c.width > 14 ? 4 : 2)
+        // RG-179 : un point de stylo n'est figé que lorsque sa fenêtre de stabilisation et de
+        // direction est complète ; il ne change plus ensuite (aperçu et trait final identiques).
+        let settleArc = GPenTMath.settleArc(radius: GPenTMath.stabilizerRadius(smoothing: c.smoothing, zoom: target.zoom),
+                                            zoom: target.zoom)
         while settledIndex + lookahead < real.count {
             let i = settledIndex, s = real[i]
+            // Plafond de sécurité : stylet quasi immobile (pression qui varie), queue bornée à 64 points.
+            if c.nib != .marker, (arcLengths.last ?? 0) - arcLengths[i] < settleArc, real.count - i <= 64 { break }
             if c.nib == .marker {
                 let a = real[max(i - 1, 0)].point, b = real[i + 1].point
                 let p = i == 0 ? s.point : GPenTMath.center(a, s.point, b, amount: c.smoothing, zoom: target.zoom)
@@ -239,21 +258,20 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         guard let c = config, let target else {
             return Dot(point: s.point, time: s.time, width: 1)
         }
-        let a = real[max(i - 1, 0)].point
-        let b = real[min(i + 1, real.count - 1)].point
         let dt = i > 0 ? max(0, s.time - real[i - 1].time) : 0
         pressure = i == 0 ? s.pressure : GPenTMath.temporalBlend(
             previous: pressure, target: s.pressure, elapsed: dt,
             timeConstant: 0.012 + 0.018 * Double(c.smoothing))
-        let p: CGPoint
-        if i == 0 || i == real.count - 1 {
-            p = s.point
-        } else {
-            p = GPenTMath.smoothCenter(a, s.point, b,
-                                      outerLeft: i >= 2 ? real[i - 2].point : nil,
-                                      outerRight: i + 2 < real.count ? real[i + 2].point : nil,
-                                      amount: c.smoothing, zoom: target.zoom)
-        }
+        // RG-179 : stabilisation sur une longueur de trait (le début et la pointe restent bruts)
+        // et direction de la plume mesurée sur ±1,5 px au moins, pas entre deux mesures voisines.
+        let count = real.count
+        let radius = GPenTMath.stabilizerRadius(smoothing: c.smoothing, zoom: target.zoom)
+        let p = i == 0 || i == count - 1 ? s.point
+            : GPenTMath.stabilize(index: i, count: count, point: { self.real[$0].point },
+                                  arc: { self.arcLengths[$0] }, radius: radius)
+        let (a, b) = GPenTMath.directionChord(index: i, count: count, point: { self.real[$0].point },
+                                              arc: { self.arcLengths[$0] },
+                                              half: GPenTMath.directionHalfWindow(radius: radius, zoom: target.zoom))
         let dot = makeDot(s, at: p, a: a, b: b, pressure: pressure)
         guard c.nib != .ball else { return dot }
         var width = previousWidth.map {
@@ -270,10 +288,16 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         return Dot(point: dot.point, time: dot.time, width: width)
     }
 
-    private func tail(_ predicted: [Sample]) -> [Dot] {
+    /// RG-179 : à la suite des points réels encore provisoires, l'aperçu montre le dernier point
+    /// réel mis en attente par l'échantillonnage du profil et les points anticipés par iOS.
+    /// Vide au moment du trait final : `end()` retire les anticipés et vide l'attente avant.
+    private var provisionalSamples: [Sample] { (deferredSample.map { [$0] } ?? []) + predicted }
+
+    private func tail() -> [Dot] {
         guard let c = config, let last = real.last else { return [] }
         var result: [Dot] = []
         var f = pressureEstimate
+        let extra = provisionalSamples
         if c.nib != .marker {
             var width = settled.last?.filterWidth ?? settled.last?.width
             for i in settledIndex..<real.count {
@@ -281,10 +305,36 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
                 result.append(dot)
                 width = dot.filterWidth ?? dot.width
             }
+            // Même calcul de pression et d'épaisseur que les points réels ; la pointe reste brute.
+            var previous = last
+            var arc = arcLengths.last ?? 0
+            let zoom = target?.zoom ?? 1
+            let half = GPenTMath.directionHalfWindow(
+                radius: GPenTMath.stabilizerRadius(smoothing: c.smoothing, zoom: zoom), zoom: zoom)
+            let back = GPenTMath.pointAlong(index: real.count - 1, offset: -half, count: real.count,
+                                            point: { self.real[$0].point }, arc: { self.arcLengths[$0] })
+            for s in extra where s.time > previous.time {
+                let dt = s.time - previous.time
+                f = GPenTMath.temporalBlend(previous: f, target: s.pressure, elapsed: dt,
+                                            timeConstant: 0.012 + 0.018 * Double(c.smoothing))
+                let dot = makeDot(s, at: s.point, a: back, b: s.point, pressure: f)
+                var w = dot.width
+                if c.nib != .ball {
+                    w = width.map { GPenTMath.temporalBlend(previous: $0, target: dot.width, elapsed: dt,
+                                                            timeConstant: 0.010) } ?? dot.width
+                    if c.nib == .fountain {
+                        arc += GPenTMath.distance(previous.point, s.point)
+                        w = GPenTMath.fountainAttack(width: w, nominal: c.width, distance: arc)
+                    }
+                }
+                result.append(Dot(point: s.point, time: s.time, width: w))
+                width = w
+                previous = s
+            }
             return result
         }
         var previous = real.count > 1 ? real[real.count - 2].point : last.point
-        for s in [last] + predicted {
+        for s in [last] + extra where s.time >= last.time {
             f = f * 0.45 + s.pressure * 0.55
             result.append(makeDot(s, at: s.point, a: previous, b: s.point, pressure: f))
             previous = s.point
@@ -292,7 +342,21 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         return result
     }
 
-    private func show(_ predicted: [Sample]) {
+    /// Points anticipés retenus (bornés en nombre, en temps et en distance), avec la pression et
+    /// l'inclinaison du dernier point réel : seule la position est extrapolée.
+    private func predictedSamples(_ touches: [UITouch]) -> [Sample] {
+        guard snapped == nil, adjustedShape == nil, config?.straight != true,
+              let anchor = deferredSample ?? real.last, !touches.isEmpty else { return [] }
+        let candidates = touches.compactMap { sample($0) }
+        let count = GPenTMath.predictionCount(times: candidates.map(\.time), points: candidates.map(\.point),
+                                              lastTime: anchor.time, lastPoint: anchor.point)
+        return candidates.prefix(count).map {
+            Sample(point: $0.point, time: $0.time, pressure: anchor.pressure,
+                   azimuth: anchor.azimuth, altitude: anchor.altitude)
+        }
+    }
+
+    private func show() {
         if let session = metalPreview {
             let changesGeometry = adjustedShape != nil || config?.straight == true
             if (changesGeometry && config?.nib != .marker) || !offerMetal(session) {
@@ -311,6 +375,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
 
     private func showReference() {
         guard let current = currentStroke() else { return }
+        lastReferenceTime = CACurrentMediaTime()
         present(current)
     }
 
@@ -342,7 +407,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
                 return live.offerReplacing(points)
             }
             let delta = settled.dropFirst(session.offeredCount).compactMap(convert)
-            let pending = tail([])
+            let pending = tail()
             let provisional = pending.compactMap(convert)
             guard delta.count == settled.count - session.offeredCount,
                   provisional.count == pending.count else { return false }
@@ -412,7 +477,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         if config?.straight == true, let a = real.first, let b = real.last {
             return shapeDots([a.point, b.point])
         }
-        return settled + tail([])
+        return settled + tail()
     }
 
     private func shapeDots(_ pts: [CGPoint]) -> [Dot] {
@@ -455,7 +520,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         beginMetalPreview(c, target: dest)
         startFrameLink()
         append(first)
-        show([])
+        show()
         if c.shapes && !c.straight {
             let timer = Timer(timeInterval: 0.06, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkHold() }
@@ -478,13 +543,16 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
                     .scaledBy(x: scale, y: scale).translatedBy(x: -a.x, y: -a.y)
                 adjustedShape = shape.points.map { $0.applying(tr) }
             }
-            show([])
+            show()
             return
         }
         let before = real.count
+        let deferredBefore = deferredSample?.time
+        let hadPrediction = !predicted.isEmpty
         for co in event.coalescedTouches(for: t) ?? [t] { if let s = sample(co) { offer(s) } }
         if let s = sample(t) { offer(s) }
-        if real.count != before {
+        predicted = predictedSamples(event.predictedTouches(for: t) ?? [])
+        if real.count != before || deferredSample?.time != deferredBefore || hadPrediction || !predicted.isEmpty {
             // Le flux Metal coalesce déjà les points en vol. Ne pas
             // attendre systématiquement un VSync supplémentaire avant
             // de lui remettre le dernier lot. Cadence bornée à l'écran ;
@@ -498,7 +566,14 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
                LiveStrokeCadence.shouldOfferImmediately(now:now,last:lastMetalOfferTime,
                                                          displayFPS:displayFPS) {
                 frameLink?.isPaused = true
-                show([])
+                show()
+            } else if metalPreview == nil,
+                      LiveStrokeCadence.shouldOfferImmediately(now: now, last: lastReferenceTime,
+                                                               displayFPS: previewFPS()) {
+                // RG-179 : aperçu natif présenté dès l'événement, dans la même image
+                // (au plus une fois par intervalle écran), sans attendre le VSync suivant.
+                frameLink?.isPaused = true
+                show()
             } else {
                 frameLink?.isPaused = false
             }
@@ -515,7 +590,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         shapeReference = real.last?.point ?? shape.anchor
         holdTimer?.invalidate()
         holdTimer = nil
-        show([])
+        show()
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
@@ -531,7 +606,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
             return stroke(penDots())
         }
         let fixed = settled
-        let live = tail([])
+        let live = tail()
         let count = fixed.count + live.count
         guard count > 1 else { return stroke(fixed + live) }
         let curve = GPenTCalibration.curve(c.inkType)
@@ -587,6 +662,8 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
 
     private func end(_ t: UITouch, _ event: UIEvent) {
         guard let dest = target, let c = config else { cancel(); return }
+        // RG-179 : le trait final ne contient que des points réels.
+        predicted.removeAll()
         stopFrameLink()
         holdTimer?.invalidate()
         holdTimer = nil
@@ -680,6 +757,7 @@ final class GPenTEngine: NSObject, UIGestureRecognizerDelegate {
         strokePointPrefix.reset()
         settledIndex = 0
         deferredSample = nil
+        predicted.removeAll()
         snapped = nil
         adjustedShape = nil
     }

@@ -98,6 +98,13 @@ enum LiveStrokeCadence {
         max(1, min(metal && !endurance ? 120 : profileFPS, displayFPS))
     }
 
+    /// RG-179 : aperçu natif PencilKit (mode Normal). La cadence de l'écran (120 i/s en ProMotion)
+    /// en Performance et Équilibré ; celle du profil en Autonomie maximale, et sur une page
+    /// composée (surlignage), où l'aperçu reste rasterisé par le processeur à chaque image.
+    static func referenceFPS(profileFPS: Int, displayFPS: Int, endurance: Bool, composite: Bool) -> Int {
+        max(1, min(endurance || composite ? profileFPS : 120, displayFPS))
+    }
+
     /// Ne pas ajouter un intervalle écran si aucun lot récent n'a été
     /// remis. Les événements plus rapprochés sont coalescés au VSync.
     static func shouldOfferImmediately(now: TimeInterval, last: TimeInterval?,

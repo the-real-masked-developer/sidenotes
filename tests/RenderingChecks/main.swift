@@ -464,3 +464,12 @@ var peak = 0
 for frame in 0..<500 { _ = churn.update(needed: [frame, frame + 1_000]); peak = max(peak, churn.count) }
 require(peak <= 6, "new textures every frame (no pool) stay bounded")
 print("PASS: persistent residency set plan")
+
+
+// RG-179 : aperçu natif du stylo à la cadence de l'écran, sauf Autonomie maximale et pages composées.
+require(LiveStrokeCadence.referenceFPS(profileFPS: 60, displayFPS: 120, endurance: false, composite: false) == 120, "RG-179 balanced native preview at 120 Hz")
+require(LiveStrokeCadence.referenceFPS(profileFPS: 60, displayFPS: 60, endurance: false, composite: false) == 60, "RG-179 60 Hz screen cap")
+require(LiveStrokeCadence.referenceFPS(profileFPS: 60, displayFPS: 120, endurance: true, composite: false) == 60, "RG-179 endurance keeps 60")
+require(LiveStrokeCadence.referenceFPS(profileFPS: 60, displayFPS: 120, endurance: false, composite: true) == 60, "RG-179 composed page keeps profile cadence")
+require(LiveStrokeCadence.referenceFPS(profileFPS: 120, displayFPS: 120, endurance: false, composite: true) == 120, "RG-179 performance composed")
+print("PASS: RG-179 native pen preview cadence")

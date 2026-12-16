@@ -57,6 +57,132 @@ enum GPenTMath {
                        y: local.y + (wide.y - local.y) * mix)
     }
 
+    // MARK: - RG-179 : stabilisation et direction sur une longueur de trait
+
+    /// Rayon de stabilisation en points de page : jusqu'à 6 px à l'écran à 100 % (2,7 px au réglage
+    /// par défaut de 45 %). Mesuré à l'écran, comme le tremblement de la main ; 0 % = tracé brut.
+    static func stabilizerRadius(smoothing: CGFloat, zoom: CGFloat) -> CGFloat {
+        let s = min(max(smoothing, 0), 1)
+        return s > 0 ? 6 * s / max(zoom, 0.01) : 0
+    }
+
+    /// Demi-fenêtre de la direction (plume) : au moins 1,5 px à l'écran, sinon le rayon de lissage.
+    static func directionHalfWindow(radius: CGFloat, zoom: CGFloat) -> CGFloat {
+        max(0.75 * radius, 1.5 / max(zoom, 0.01))
+    }
+
+    /// Échelle de détection des angles : la moitié du rayon de lissage.
+    static func cornerScale(radius: CGFloat) -> CGFloat { radius / 2 }
+
+    /// Longueur de trait à attendre après un point avant de le figer : sa fenêtre de lissage, les
+    /// angles qui la bornent et la fenêtre de direction sont alors complets.
+    static func settleArc(radius: CGFloat, zoom: CGFloat) -> CGFloat {
+        let half = directionHalfWindow(radius: radius, zoom: zoom)
+        return radius > 0 ? max(radius + cornerScale(radius: radius), half) : half
+    }
+
+    /// Point situé à `offset` (signé) de longueur de trait du point `index`, interpolé sur la polyligne ;
+    /// borné au début et à la fin du trait.
+    static func pointAlong(index i: Int, offset: CGFloat, count: Int,
+                           point: (Int) -> CGPoint, arc: (Int) -> CGFloat) -> CGPoint {
+        guard count > 0, (0..<count).contains(i) else { return .zero }
+        let target = arc(i) + offset
+        if offset >= 0 {
+            var j = i
+            while j + 1 < count, arc(j + 1) < target { j += 1 }
+            guard j + 1 < count else { return point(count - 1) }
+            let a = arc(j), b = arc(j + 1)
+            let t = b > a ? min(max((target - a) / (b - a), 0), 1) : 1
+            let p = point(j), q = point(j + 1)
+            return CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)
+        }
+        var j = i
+        while j - 1 >= 0, arc(j - 1) > target { j -= 1 }
+        guard j - 1 >= 0 else { return point(0) }
+        let a = arc(j - 1), b = arc(j)
+        let t = b > a ? min(max((target - a) / (b - a), 0), 1) : 0
+        let p = point(j - 1), q = point(j)
+        return CGPoint(x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t)
+    }
+
+    /// Angle (0…π) entre la corde entrante et la corde sortante d'un point, à l'échelle `radius`.
+    static func chordTurn(index i: Int, radius: CGFloat, count: Int,
+                          point: (Int) -> CGPoint, arc: (Int) -> CGFloat) -> CGFloat {
+        let p = point(i)
+        let back = pointAlong(index: i, offset: -radius, count: count, point: point, arc: arc)
+        let forward = pointAlong(index: i, offset: radius, count: count, point: point, arc: arc)
+        let u = CGPoint(x: p.x - back.x, y: p.y - back.y), v = CGPoint(x: forward.x - p.x, y: forward.y - p.y)
+        guard hypot(u.x, u.y) > 0.000_1, hypot(v.x, v.y) > 0.000_1 else { return 0 }
+        return abs(atan2(u.x * v.y - u.y * v.x, u.x * v.x + u.y * v.y))
+    }
+
+    /// Angle marqué (plus de 70° à l'échelle `scale`) : un vrai angle ou un rebroussement d'écriture,
+    /// pas un tremblement ni la courbe d'une lettre ronde.
+    static func isCorner(index j: Int, scale: CGFloat, count: Int,
+                         point: (Int) -> CGPoint, arc: (Int) -> CGFloat) -> Bool {
+        j > 0 && j < count - 1 && scale > 0.000_1 &&
+            chordTurn(index: j, radius: scale, count: count, point: point, arc: arc) > 70 * .pi / 180
+    }
+
+    /// Stabilisation sans retard de la pointe : moyenne gaussienne des mesures brutes sur une fenêtre
+    /// de longueur de trait symétrique, pondérée par l'espacement des mesures.
+    /// - la fenêtre se réduit au début, à la pointe et devant un angle (qui reste net, sans creux) ;
+    /// - sur une courbe serrée, elle ne dépasse pas 0,64 × le rayon de courbure : une petite boucle
+    ///   (« o ») perd moins de 5 % de sa taille ;
+    /// - un point figé ne dépend que des mesures à moins de `settleArc` de longueur de trait.
+    static func stabilize(index i: Int, count: Int, point: (Int) -> CGPoint,
+                          arc: (Int) -> CGFloat, radius: CGFloat) -> CGPoint {
+        let p = point(i)
+        guard radius > 0.000_1, i > 0, i < count - 1 else { return p }
+        let s = arc(i)
+        var r = min(radius, s - arc(0), arc(count - 1) - s)
+        guard r > 0.000_1 else { return p }
+        let scale = cornerScale(radius: radius)
+        if isCorner(index: i, scale: scale, count: count, point: point, arc: arc) { return p }
+        var j = i - 1
+        while j > 0, s - arc(j) < r {
+            if isCorner(index: j, scale: scale, count: count, point: point, arc: arc) { r = s - arc(j); break }
+            j -= 1
+        }
+        j = i + 1
+        while j < count - 1, arc(j) - s < r {
+            if isCorner(index: j, scale: scale, count: count, point: point, arc: arc) { r = arc(j) - s; break }
+            j += 1
+        }
+        guard r > 0.000_1 else { return p }
+        let turn = chordTurn(index: i, radius: r, count: count, point: point, arc: arc)
+        if turn > 0.64 { r *= 0.64 / turn }
+        guard r > 0.000_1 else { return p }
+        // Fenêtre [first, last] : mesures à moins de r de longueur de trait.
+        var first = i, last = i
+        while first - 1 >= 0, s - arc(first - 1) <= r { first -= 1 }
+        while last + 1 < count, arc(last + 1) - s <= r { last += 1 }
+        var x: CGFloat = 0, y: CGFloat = 0, total: CGFloat = 0
+        for k in first...last {
+            let d = abs(arc(k) - s)
+            let spacing = max((arc(min(k + 1, count - 1)) - arc(max(k - 1, 0))) / 2, 0.000_1)
+            let w = exp(-2 * (d / r) * (d / r)) * spacing
+            let q = point(k)
+            x += q.x * w
+            y += q.y * w
+            total += w
+        }
+        guard total > 0 else { return p }
+        let smooth = CGPoint(x: x / total, y: y / total)
+        // Sécurité : jamais plus d'un demi-rayon de déplacement.
+        let dx = smooth.x - p.x, dy = smooth.y - p.y, moved = hypot(dx, dy), limit = r / 2
+        guard moved > limit, moved > 0 else { return smooth }
+        return CGPoint(x: p.x + dx * limit / moved, y: p.y + dy * limit / moved)
+    }
+
+    /// Corde dont la direction donne l'angle de la plume : points à ±`half` de longueur de trait.
+    /// Le bruit de mesure entre deux échantillons voisins (souvent moins de 0,3 pt) n'y entre plus.
+    static func directionChord(index i: Int, count: Int, point: (Int) -> CGPoint,
+                               arc: (Int) -> CGFloat, half: CGFloat) -> (CGPoint, CGPoint) {
+        (pointAlong(index: i, offset: -half, count: count, point: point, arc: arc),
+         pointAlong(index: i, offset: half, count: count, point: point, arc: arc))
+    }
+
     /// Filtre temporel : même réponse à un appui constant à 60, 120 ou 240 Hz.
     /// La durée est en secondes ; les timestamps identiques ne comptent pas deux fois.
     static func temporalBlend(previous: CGFloat, target: CGFloat,
@@ -219,6 +345,24 @@ enum GPenTMath {
         var result = widths
         result.remove(at: index)
         return result
+    }
+
+    /// RG-179 : nombre de points anticipés par iOS à garder pour l'aperçu (jamais pour le trait
+    /// final). On s'arrête au premier point non postérieur au précédent, hors horizon de temps,
+    /// trop loin de la pointe réelle ou non fini : un geste brusque ne produit pas de « crochet ».
+    static func predictionCount(times: [TimeInterval], points: [CGPoint], lastTime: TimeInterval,
+                                lastPoint: CGPoint, horizon: TimeInterval = 0.025,
+                                maxCount: Int = 4, maxDistance: CGFloat = 48) -> Int {
+        guard lastTime.isFinite, lastPoint.x.isFinite, lastPoint.y.isFinite else { return 0 }
+        var count = 0, previous = lastTime
+        for (time, point) in zip(times, points) {
+            guard count < maxCount, time.isFinite, point.x.isFinite, point.y.isFinite,
+                  time > previous, time - lastTime <= horizon,
+                  distance(point, lastPoint) <= maxDistance else { break }
+            previous = time
+            count += 1
+        }
+        return count
     }
 
     static func contactPressure(_ reported: CGFloat, previous: CGFloat, lifting: Bool) -> CGFloat {

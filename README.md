@@ -358,15 +358,15 @@ Dans les **options du stylo** (touche l'icône du stylo à gauche des couleurs) 
 | Réglage | Effet |
 |---|---|
 | **Moteur : GPen T** (par défaut) | Le **moteur d'écriture maison** trace les trois stylos et le surligneur. |
-| **Lissage du trait** (0 à 100 %) | **0 %** : tracé brut. **100 %** : courbes très arrondies, comme dans GoodNotes. Aucun retard dans les deux cas. |
+| **Lissage du trait** (0 à 100 %) | Stabilise le tremblement de la main sur une longueur de trait : **0 %** tracé brut, **45 %** (réglage de départ) tremblement gommé, **100 %** courbes très arrondies, comme dans GoodNotes. Les angles restent nets, les lettres rondes gardent leur taille, la pointe reste sous le stylet. |
 | **Lignes droites** | Chaque trait devient une ligne droite, affichée en direct entre ton point de départ et la pointe. |
 
 Le moteur maison (GPen T) :
-- **aucune latence** : la pointe du trait reste exactement sous le stylet (tous les points du stylet, jusqu'à 240 par seconde, plus les points **anticipés** par iOS) ;
+- **réactif** : la pointe du trait reste sous le stylet. L'app utilise tous les points du stylet (jusqu'à 240 par seconde) et les points **anticipés** par iPadOS (au plus 25 ms d'avance, ils ne sont jamais enregistrés dans le trait). Le trait s'affiche dès que le stylet bouge, sans attendre l'image suivante, à **120 images par seconde** sur les écrans ProMotion (60 en *Autonomie maximale*) ;
 - **toujours fluide, même sur un très long trait** : seule la fin du trait est recalculée à chaque image, le reste est figé ;
-- **lissage qui arrondit les angles** : un cercle tracé à la main devient bien rond ; la partie déjà écrite s'arrondit pendant que tu avances, la pointe ne bouge pas ;
+- **stabilisation** : le lissage agit sur quelques pixels de trait (jusqu'à 6 à 100 %), quel que soit le nombre de points ; un cercle tracé à la main devient bien rond, la partie déjà écrite se stabilise pendant que tu avances, la pointe ne bouge pas ; les vrais angles et les retours (le haut d'un « n ») restent nets ;
 - trait **net pendant l'écriture**, à tous les zooms (plus de crénelage avant de lever le stylet) ;
-- **stylo bille** régulier, **stylo plume** dont le trait s'élargit ou s'affine selon le sens (comme un bec biseauté), **stylo pinceau** qui s'épaissit en appuyant ;
+- **stylo bille** régulier, **stylo plume** dont le trait s'élargit ou s'affine selon le sens (comme un bec biseauté), **stylo pinceau** qui s'épaissit en appuyant ; l'épaisseur de la plume suit la direction mesurée sur au moins 1,5 pixel de trait (et non plus entre deux points voisins), donc le bruit du capteur ne crée plus de petites irrégularités ;
 - aperçu et trait final **identiques** : pendant le geste, le trait est dessiné par le même moteur de rendu que le trait posé (PencilKit), avec les mêmes points et la même épaisseur. Rien ne change quand tu lèves le stylet.
 
 **Autres réglages** : **sensibilité à la pression** et **détection de l'inclinaison** du stylet, chacune désactivable, dans les options du stylo et dans *Réglages › Pages › Écriture au stylet*.
@@ -760,6 +760,15 @@ Depuis le 14/12/2026, l'app range un rapport dans **Fichiers › Sur mon iPad (o
 </details>
 
 <details>
+<summary><b>L'écriture au stylet ne paraît pas fluide ou tremble</b></summary>
+
+1. **Profil d'énergie** : en *Autonomie maximale*, le trait s'affiche à 60 images par seconde. *Équilibré* ou *Performance* l'affichent à 120 sur les iPad ProMotion.
+2. **Tremblement** : monte le **Lissage du trait** (options du stylo) vers 60–80 %. Les angles restent nets et la pointe reste sous le stylet.
+3. **Pages très surlignées en mode Normal** : le trait en cours y demande plus de calcul. Le mode Metal 4 (Réglages › Pages) est fait pour ces pages.
+4. Fais une **mesure d'énergie** (Réglages › Pages) pendant que tu écris et envoie le rapport : il montre si l'iPad chauffe ou si l'app est très sollicitée.
+</details>
+
+<details>
 <summary><b>Mesure d'énergie : « Batterie : non disponible » ou batterie qui ne bouge pas</b></summary>
 
 iPadOS donne le niveau de batterie par paliers : sur 15 min, il peut ne baisser que de quelques points, voire pas du tout. Compare surtout la ligne **Processeur de l'app** et l'**activité graphique**, et refais chaque mesure deux fois. Si l'iPad était branché, le rapport l'indique : la batterie n'est alors pas interprétable. Si la mesure s'arrête au bout de quelques secondes avec « Mesure trop courte », relance-la et laisse-la tourner.
@@ -916,6 +925,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 16/12/2026 — **Écriture au stylet plus fluide, plus stable et plus belle** (RG-179). Le trait suit mieux la pointe : points anticipés par iPadOS, affichage immédiat, 120 images par seconde en Équilibré. La stabilisation agit sur une longueur de trait (tremblement gommé, angles nets, lettres rondes intactes). L'épaisseur de la plume ne tremble plus. Valable en mode Normal et Metal.
 
 - 15/12/2026 — **Texte de l'IA modifiable et marges du mode diapo** (à vérifier sur iPad) :
   - **Zones clavier du mode diapo corrigées** : quand une ligne tapée devenait plus longue que la zone de notes (le bloc en L autour d'une diapo), tout le texte glissait vers la gauche et s'écrivait **par-dessus la diapo**. Le texte reste maintenant dans sa zone, à droite puis sous la diapo, quelle que soit sa longueur. Ton texte n'était pas perdu : il réapparaît à sa place (RG-178).

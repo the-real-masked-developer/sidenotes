@@ -2123,3 +2123,100 @@ func textPlacementMarginChecks() {
     print("PASS: RG-177 text placement margins")
 }
 textPlacementMarginChecks()
+
+// RG-179 : écriture plus fluide, plus stable et plus belle (GPen T).
+func penFluidityChecks() {
+    // Points anticipés : postérieurs, dans l'horizon, proches de la pointe, au plus 4.
+    let tip = CGPoint(x: 100, y: 100)
+    require(GPenTMath.predictionCount(times: [1.004, 1.008, 1.012], points: [CGPoint(x: 101, y: 100), CGPoint(x: 102, y: 100), CGPoint(x: 103, y: 100)],
+                                      lastTime: 1, lastPoint: tip) == 3, "RG-179 : anticipés retenus")
+    require(GPenTMath.predictionCount(times: [1.004, 1.003], points: [tip, tip], lastTime: 1, lastPoint: tip) == 1, "RG-179 : temps non croissant arrêté")
+    require(GPenTMath.predictionCount(times: [1.01, 1.05], points: [tip, tip], lastTime: 1, lastPoint: tip) == 1, "RG-179 : horizon de 25 ms")
+    require(GPenTMath.predictionCount(times: [1.004], points: [CGPoint(x: 200, y: 100)], lastTime: 1, lastPoint: tip) == 0, "RG-179 : saut aberrant refusé")
+    require(GPenTMath.predictionCount(times: [0.99], points: [tip], lastTime: 1, lastPoint: tip) == 0, "RG-179 : point plus ancien refusé")
+    require(GPenTMath.predictionCount(times: Array(stride(from: 1.001, through: 1.02, by: 0.001)), points: Array(repeating: tip, count: 20),
+                                      lastTime: 1, lastPoint: tip) == 4, "RG-179 : au plus 4 anticipés")
+    require(GPenTMath.predictionCount(times: [.nan], points: [tip], lastTime: 1, lastPoint: tip) == 0, "RG-179 : valeur non finie")
+
+    // Rayon : 0 % brut, 45 % ≈ 2,7 px, 100 % = 6 px à l'écran.
+    require(GPenTMath.stabilizerRadius(smoothing: 0, zoom: 1) == 0 && abs(GPenTMath.stabilizerRadius(smoothing: 1, zoom: 2) - 3) < 1e-9,
+            "RG-179 : rayon à l'écran")
+    require(GPenTMath.settleArc(radius: 0, zoom: 1) == 1.5 && GPenTMath.directionHalfWindow(radius: 4, zoom: 1) == 3 &&
+            GPenTMath.settleArc(radius: 6, zoom: 1) == 9, "RG-179 : fenêtres")
+
+    func arcs(_ pts: [CGPoint]) -> [CGFloat] {
+        var a: [CGFloat] = [0]
+        for (p, q) in zip(pts, pts.dropFirst()) { a.append(a.last! + GPenTMath.distance(p, q)) }
+        return a
+    }
+    func stabilized(_ pts: [CGPoint], radius: CGFloat) -> [CGPoint] {
+        let a = arcs(pts)
+        return pts.indices.map { GPenTMath.stabilize(index: $0, count: pts.count, point: { pts[$0] }, arc: { a[$0] }, radius: radius) }
+    }
+    // Interpolation le long du trait.
+    let line = (0...10).map { CGPoint(x: CGFloat($0), y: 0) }
+    let lineArc = arcs(line)
+    let along = GPenTMath.pointAlong(index: 5, offset: 2.5, count: line.count, point: { line[$0] }, arc: { lineArc[$0] })
+    require(abs(along.x - 7.5) < 1e-9 && GPenTMath.pointAlong(index: 5, offset: -99, count: line.count, point: { line[$0] }, arc: { lineArc[$0] }) == line[0],
+            "RG-179 : point le long du trait, borné")
+
+    // Trait lent et tremblé (0,25 pt entre mesures, tremblement ±0,2 pt et bruit ±0,06 pt) : nettement plus régulier.
+    let shaky = (0..<400).map { i -> CGPoint in
+        let x = CGFloat(i) * 0.25
+        return CGPoint(x: x, y: 0.2 * sin(x * 2.1) + 0.06 * sin(x * 7.3))
+    }
+    let calm = stabilized(shaky, radius: GPenTMath.stabilizerRadius(smoothing: 0.45, zoom: 1))
+    let strong = stabilized(shaky, radius: GPenTMath.stabilizerRadius(smoothing: 1, zoom: 1))
+    func wobble(_ pts: [CGPoint]) -> CGFloat {
+        let inner = pts[40..<360].map { abs($0.y) }
+        return inner.reduce(0, +) / CGFloat(inner.count)
+    }
+    require(wobble(calm) < wobble(shaky) * 0.6, "RG-179 : tremblement réduit au réglage par défaut (\(wobble(calm)) / \(wobble(shaky)))")
+    require(wobble(strong) < wobble(shaky) * 0.25, "RG-179 : tremblement fortement réduit à 100 % (\(wobble(strong)))")
+    require(stabilized(shaky, radius: 0) == shaky, "RG-179 : 0 % = tracé brut")
+    require(calm.first == shaky.first && calm.last == shaky.last, "RG-179 : début et pointe exacts")
+    let moved = zip(strong, shaky).map { GPenTMath.distance($0, $1) }.max() ?? 0
+    require(moved <= 3.0 + 1e-9, "RG-179 : jamais plus d'un demi-rayon de déplacement (\(moved))")
+
+    // Angle droit et rebroussement gardés nets ; une petite boucle (lettre « o ») reste ronde.
+    let corner = (0...40).map { CGPoint(x: CGFloat($0) * 0.25, y: 0) } + (1...40).map { CGPoint(x: 10, y: CGFloat($0) * 0.25) }
+    let cornerOut = stabilized(corner, radius: 6)
+    require(GPenTMath.distance(cornerOut[40], corner[40]) < 0.35, "RG-179 : angle droit préservé (\(GPenTMath.distance(cornerOut[40], corner[40])))")
+    let cusp = (0...40).map { CGPoint(x: CGFloat($0) * 0.25, y: 0) } + (1...40).map { CGPoint(x: 10 - CGFloat($0) * 0.25, y: 0.4) }
+    require(GPenTMath.distance(stabilized(cusp, radius: 6)[40], cusp[40]) < 0.35, "RG-179 : rebroussement préservé")
+    let loop = (0..<220).map { i -> CGPoint in
+        let t = CGFloat(i) / 200 * 2 * .pi
+        return CGPoint(x: 4.25 * cos(t), y: 4.25 * sin(t))
+    }
+    let loopOut = stabilized(loop, radius: 6)
+    let radii = loopOut[30..<190].map { hypot($0.x, $0.y) }
+    require((radii.min() ?? 0) > 4.25 * 0.85, "RG-179 : petite boucle encore ronde (\(radii.min() ?? 0))")
+
+    // Un point figé ne bouge plus quand le trait continue (fenêtre complète).
+    let partial = Array(shaky.prefix(200)), radius = GPenTMath.stabilizerRadius(smoothing: 1, zoom: 1)
+    let partialArc = arcs(partial), fullArc = arcs(shaky)
+    let settleLimit = partialArc.last! - GPenTMath.settleArc(radius: radius, zoom: 1)
+    for i in partial.indices where i > 0 && partialArc[i] <= settleLimit {
+        let early = GPenTMath.stabilize(index: i, count: partial.count, point: { partial[$0] }, arc: { partialArc[$0] }, radius: radius)
+        let later = GPenTMath.stabilize(index: i, count: shaky.count, point: { shaky[$0] }, arc: { fullArc[$0] }, radius: radius)
+        require(GPenTMath.distance(early, later) < 1e-9, "RG-179 : point figé stable (\(i))")
+    }
+
+    // Plume : direction mesurée sur la fenêtre, plus sur deux mesures voisines bruitées.
+    let noisy = (0..<200).map { i -> CGPoint in CGPoint(x: CGFloat(i) * 0.2, y: 0.06 * sin(CGFloat(i) * 2.4)) }
+    let noisyArc = arcs(noisy)
+    var worst: CGFloat = 0, worstRaw: CGFloat = 0
+    for i in 20..<180 {
+        let (a, b) = GPenTMath.directionChord(index: i, count: noisy.count, point: { noisy[$0] }, arc: { noisyArc[$0] },
+                                              half: GPenTMath.directionHalfWindow(radius: 0, zoom: 1))
+        worst = max(worst, abs(atan2(b.y - a.y, b.x - a.x)))
+        worstRaw = max(worstRaw, abs(atan2(noisy[i + 1].y - noisy[i - 1].y, noisy[i + 1].x - noisy[i - 1].x)))
+    }
+    require(worst < 0.06 && worst < worstRaw * 0.5, "RG-179 : direction de plume stable (\(worst) rad contre \(worstRaw))")
+    let thin = GPenTMath.width(.fountain, nominal: 2, pressure: 0.5, direction: worst, azimuth: nil, altitude: nil, pressureEnabled: false, tiltEnabled: false)
+    let thinRaw = GPenTMath.width(.fountain, nominal: 2, pressure: 0.5, direction: worstRaw, azimuth: nil, altitude: nil, pressureEnabled: false, tiltEnabled: false)
+    let reference = GPenTMath.width(.fountain, nominal: 2, pressure: 0.5, direction: 0, azimuth: nil, altitude: nil, pressureEnabled: false, tiltEnabled: false)
+    require(abs(thin - reference) < abs(thinRaw - reference), "RG-179 : épaisseur de plume plus régulière")
+    print("PASS: RG-179 pen prediction, arc-length stabilizer, corner and loop preservation, stable fountain direction")
+}
+penFluidityChecks()
