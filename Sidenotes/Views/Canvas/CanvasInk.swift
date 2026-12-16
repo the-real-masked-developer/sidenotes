@@ -132,8 +132,8 @@ extension NotebookCanvas.Coordinator {
     /// stylet, et la partie de cette page visible à l'écran (repère du moteur d'écriture).
     func gpenReplayTarget() -> (destination: GPenTEngine.Destination, area: CGRect)? {
         guard !baking, let scroll, !scroll.isZooming, abs(scroll.zoomScale - 1) < 0.0001 else { return nil }
-        let visible = cells.values.filter { $0.convert($0.bounds, to: scroll).intersects(scroll.bounds) }
-        guard let cell = visible.min(by: { $0.convert($0.bounds, to: scroll).minY < $1.convert($1.bounds, to: scroll).minY })
+        let onScreen = cells.values.filter { $0.convert($0.bounds, to: scroll).intersects(scroll.bounds) }
+        guard let cell = onScreen.min(by: { $0.convert($0.bounds, to: scroll).minY < $1.convert($1.bounds, to: scroll).minY })
         else { return nil }
         if !cell.markerSource.metalAppendPending || model.tool != .pen || model.dashed {
             cell.cancelLiveHandoff()
