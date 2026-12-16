@@ -237,7 +237,7 @@ enum FolderGeometry {
         case "classic": return GlyphPlace(x: 50, y: 45, size: 30)     // corps du dossier, sous l'onglet
         case "pochette": return GlyphPlace(x: 50, y: 59, size: 20)    // sous le rabat
         case "tabs": return GlyphPlace(x: 50, y: tabsBody.y + tabsBody.h / 2, size: 24)
-        case "binder": return GlyphPlace(x: (binderSpineWidth + 100) / 2, y: 40, size: 24)   // à droite du dos
+        case "binder": return GlyphPlace(x: 50, y: 40, size: 24)      // centrée sur le classeur entier (l'œil suit la silhouette)
         case "pebble": return GlyphPlace(x: 50, y: 40, size: 26)
         default: return GlyphPlace(x: boxLabel.x + boxLabel.w / 2, y: boxLabel.y + boxLabel.h / 2, size: 14)   // étiquette
         }

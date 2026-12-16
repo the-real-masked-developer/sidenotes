@@ -762,16 +762,23 @@ func horizonsChecks() {
 }
 horizonsChecks()
 
-/// AUTO-22 : 50 pictogrammes « Sciences » (petit langage de dessin partagé avec la planche HTML).
+/// AUTO-22 : 90 pictogrammes maison (50 de sciences, 40 d'autres matières ; petit langage de dessin
+/// partagé avec la planche HTML).
 func scienceGlyphChecks() {
     let all = ScienceGlyphs.all
-    require(all.count == 50, "50 pictogrammes de sciences")
-    require(Set(all.map(\.id)).count == 50 && all.allSatisfy { $0.id.hasPrefix("sci.") }, "identifiants uniques « sci. »")
-    require(Set(all.map(\.name)).count == 50 && all.allSatisfy { !$0.name.isEmpty }, "noms uniques (lus par VoiceOver)")
-    require(ScienceGlyphs.groups.map(\.name) == ["Biologie", "Anatomie", "Chimie", "Physique", "Terre et univers", "Mathématiques"],
-            "six groupes, dans l'ordre")
+    require(all.count == 90, "90 pictogrammes maison")
+    require(Set(all.map(\.id)).count == 90 && all.allSatisfy { $0.id.hasPrefix("sci.") }, "identifiants uniques « sci. »")
+    require(Set(all.map(\.name)).count == 90 && all.allSatisfy { !$0.name.isEmpty }, "noms uniques (lus par VoiceOver)")
+    require(ScienceGlyphs.groups.map(\.name) == ["Biologie", "Anatomie", "Chimie", "Physique", "Terre et univers", "Mathématiques",
+                                                 "Animaux", "Lettres et langues", "Histoire et société", "Vie étudiante", "Arts et sport"],
+            "onze groupes, dans l'ordre (sciences d'abord, inchangées)")
+    require(ScienceGlyphs.groups.dropFirst(6).allSatisfy { $0.ids.count == 8 }, "8 icônes par nouveau groupe")
+    // Aucun doublon avec les symboles Apple déjà proposés pour les dossiers.
+    let apple: Set<String> = ["fish.fill", "bird.fill", "hare.fill", "pawprint.fill", "music.note", "paintpalette.fill",
+                              "dumbbell.fill", "cup.and.saucer.fill", "headphones", "guitars.fill", "hourglass", "map.fill"]
+    require(!all.contains { apple.contains($0.id) }, "les nouvelles icônes ne copient pas un symbole Apple")
     require(ScienceGlyphs.groups.flatMap(\.ids) == all.map(\.id), "chaque pictogramme dans un seul groupe")
-    require(ScienceGlyphs.elements.count == 50, "les 50 dessins sont lisibles")
+    require(ScienceGlyphs.elements.count == 90, "les 90 dessins sont lisibles (\(ScienceGlyphs.all.filter { ScienceGlyphs.elements[$0.id] == nil }.map(\.id)))")
     for glyph in all {
         guard let elements = ScienceGlyphs.elements[glyph.id] else { require(false, "dessin lisible : \(glyph.id)"); continue }
         require(elements.contains { !$0.clear }, "\(glyph.id) dessine quelque chose")
@@ -2596,7 +2603,7 @@ func folderIconChecks() {
             && GlyphFit.opticalOffset(massX: 0.9, massY: 0).dy == GlyphFit.opticalLimit, "AUTO-39 : décalage borné")
     require(GlyphFit.opticalOffset(massX: .nan, massY: 0.5) == (0, 0), "AUTO-39 : mesure invalide sans effet")
 
-    // Les 50 pictogrammes de sciences : emprise réelle, puis même encombrement et centrés.
+    // Les 90 pictogrammes maison : emprise réelle, puis même encombrement et centrés.
     var areas: [Double] = []
     for glyph in ScienceGlyphs.all {
         guard let elements = ScienceGlyphs.elements[glyph.id], let b = ScienceGlyphs.visualBounds(elements) else {
@@ -2617,7 +2624,7 @@ func folderIconChecks() {
         require(common || capped, "AUTO-39 : \(glyph.id) à l'encombrement commun ou limité par le cadre")
         areas.append((w * h).squareRoot())
     }
-    require(areas.count == 50 && areas.filter { abs($0 - GlyphFit.optical) < 1e-9 }.count >= 30,
+    require(areas.count == ScienceGlyphs.all.count && areas.filter { abs($0 - GlyphFit.optical) < 1e-9 }.count >= 55,
             "AUTO-39 : la plupart exactement au même encombrement")
     // Éléments « X » sans effet sur l'emprise, ellipse tournée exacte.
     let holes = ScienceGlyphs.parse("C 12 12 4;XC 12 12 9")!
@@ -2643,7 +2650,8 @@ func folderIconChecks() {
     require(pochette.y - pochette.size / 2 >= FolderGeometry.pochetteFlapBottom && pochette.y + pochette.size / 2 <= 80 - 4,
             "AUTO-39 : icône de la pochette sous le rabat")
     let binder = FolderGeometry.glyph("binder")
-    require(binder.x - binder.size / 2 >= FolderGeometry.binderSpineWidth + 4, "AUTO-39 : icône du classeur à droite du dos")
+    require(binder.x == 50 && binder.x - binder.size / 2 >= FolderGeometry.binderSpineWidth + 4,
+            "AUTO-39 : icône du classeur centrée sur le classeur, sans toucher le dos")
     let tabs = FolderGeometry.glyph("tabs")
     require(tabs.y - tabs.size / 2 >= FolderGeometry.tabsBody.y + 4, "AUTO-39 : icône des onglets dans le corps")
     require(["classic": 30.0, "pochette": 20, "tabs": 24, "binder": 24, "pebble": 26, "box": 14].allSatisfy { FolderGeometry.glyph($0.key).size == $0.value },

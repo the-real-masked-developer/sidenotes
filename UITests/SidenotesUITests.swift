@@ -908,9 +908,11 @@ final class SidenotesUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(folderName.frame.minY - folderPreview.frame.maxY, 12,
                                     "RG-138 : espace entre l'aperçu Boîte et le champ du nom")
         shot("horizons-dossier-boite")
-        // ACC-15 : les 50 icônes de sciences, en bas de la fiche du dossier.
+        // ACC-15 : les 50 icônes de sciences, en bas de la fiche du dossier, puis les 40 icônes ajoutées.
         for _ in 0..<10 { app.swipeUp() }
         shot("horizons-icones-sciences")
+        for _ in 0..<6 { app.swipeUp() }
+        shot("icones-matieres")
     }
 
     func testCreateExactPortraitLectureNotebook() {
