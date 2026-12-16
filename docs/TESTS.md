@@ -92,7 +92,7 @@ appareils, batterie, installation Sideloadly : ces tests restent à faire sur te
 | testKeyboardFastTypingNoRollback | CLA-01, RG-13 |
 | testKeyboardOverflowKeepsEverything | CLA-05, RG-13, RG-19 (égalité exacte du texte, ordre et espaces) |
 | testDrawUndoRedo | ANN-01 (au doigt), STY-16, RG-18 |
-| testPasteTextFromOtherApp | OBJ-11 (texte) |
+| testPasteTextFromOtherApp | OBJ-11 (texte) ; CI-09 : message « Texte collé » ou texte collé visible, puis texte retrouvé après réouverture |
 | testHorizonsCollectionGallery | PAG-07, PAG-08, ACC-14, ACC-15 (collection Horizons 2026 : captures des six couvertures, des six étiquettes, d'une couverture créée et des formes de dossier) |
 | testCompanionMenu | COMP-01, COMP-02, COMP-06 |
 | testCompanionDance | COMP-09, COMP-10 (captures disco, yoga : tapis / soleil / pince, chenille dépliée / qui rampe / qui se réenroule) |
@@ -1196,3 +1196,5 @@ Cinq XCTest de prompts : `testAIPromptAudienceAndGrounding`, `testAIPromptKeepsC
 - 16/12/2026 — RG-179 (P0) et AUTO-33 : écriture plus fluide (anticipation, affichage immédiat, 120 i/s), stabilisation par longueur de trait et direction de plume stable. Aucun test retiré ; les contrôles historiques de `center`/`smoothCenter` (surligneur) restent valables.
 
 - 16/12/2026 — RG-180 (P1) et AUTO-34 : sensibilité réglable de la capture automatique avec jauge en direct et bouton *Réglage d'origine*. Aucun test retiré ; toutes les vérifications RG-143/147/152 tournent désormais sur les mesures continues (même décision au réglage d'origine).
+
+- 16/12/2026 — **CI-09** : `testPasteTextFromOtherApp` échouait deux fois de suite sur la branche RG-180 (code sans rapport) : le toucher « Coller » restait bloqué ~11 s par la vérification des alertes système de XCTest (3 s quand le test réussit), et le message transitoire « Texte collé » était reparti avant d'être cherché. Le test accepte aussi le texte collé visible dans la page ; la vérification du texte retrouvé après réouverture est inchangée. Aucun test retiré.

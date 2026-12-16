@@ -553,13 +553,20 @@ final class SidenotesUITests: XCTestCase {
         let inApp = app.alerts.buttons.matching(NSPredicate(
             format: "label IN %@", ["Allow Paste", "Autoriser le collage", "Autoriser"])).firstMatch
         let toast = app.staticTexts["Texte collé"]
+        // CI-09 : le toucher « Coller » peut rester bloqué ~11 s par la vérification des alertes
+        // système de XCTest ; le message, transitoire, est alors déjà reparti. Le texte collé
+        // lui-même, visible dans la page, prouve aussi le collage (rien n'est assoupli sinon).
+        let pastedText = "Texte collé par le test automatique"
+        let pastedLabel = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", pastedText)).firstMatch
+        let pastedValue = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", pastedText)).firstMatch
         // La confirmation est transitoire : observer dès le retour du tap,
         // sans attendre d'abord une alerte qui peut ne jamais apparaître.
         let confirmed = waitUntil(15) {
-            if toast.exists { return true }
+            if toast.exists || pastedLabel.exists || pastedValue.exists { return true }
             if inApp.exists && inApp.isHittable { inApp.tap() }
             else if allow.exists && allow.isHittable { allow.tap() }
-            return toast.exists
+            return toast.exists || pastedLabel.exists || pastedValue.exists
         }
         if !confirmed {
             shot("collage-confirmation-absente")
@@ -568,7 +575,7 @@ final class SidenotesUITests: XCTestCase {
             hierarchy.lifetime = .keepAlways
             add(hierarchy)
         }
-        XCTAssertTrue(confirmed, "Message « Texte collé »")
+        XCTAssertTrue(confirmed, "Message « Texte collé » ou texte collé visible dans la page")
         shot("carnet-colle")
         // Désélectionner en quittant puis rouvrir le carnet : vérifier aussi le texte persistant.
         let title = app.buttons["Accueil"].firstMatch
