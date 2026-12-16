@@ -2364,16 +2364,21 @@ func captureBurstChecks() {
     let shots = shadowed.photos[1] ?? 0
     require(shadowed.deliveredSlides() == [1] && shots <= 6,
             "RG-181 : prof mal découpé devant la même diapo : pas de rafale (\(shots) clichés en 90 s, \(shadowed.deliveredSlides()))")
-    // Les vraies nouvelles diapos arrivent toujours, même avec le prof et son ombre devant.
+    // Cours de 5 h sans surveillance : le prof bouge SANS ARRÊT devant l'écran (jamais 10 s
+    // immobile), en partie mal découpé ; chaque vraie nouvelle diapo doit quand même arriver.
     let course = runCourseSimulation(duration: 120) { t in
         let slide = t < 40 ? a : t < 80 ? b : c
         let (person, shadow) = prof(t)
-        // Le prof s'arrête longtemps (12 s) après chaque changement de diapo.
-        let still = (t >= 40 && t < 52) || (t >= 80 && t < 92)
-        return still ? .init(slide: slide, person: .init(x: 20), shadow: .init(x: 30, y: 26, width: 10, height: 14))
-                     : .init(slide: slide, person: person, shadow: shadow)
+        return .init(slide: slide, person: person, shadow: shadow)
     }
-    require(course.deliveredSlides() == [1, 2, 3], "RG-181 : nouvelles diapos prises malgré le prof devant (\(course.deliveredSlides()))")
+    require(course.deliveredSlides() == [1, 2, 3], "RG-181 : aucune diapo ratée quand le prof bouge sans arrêt devant (\(course.deliveredSlides()))")
+    require(course.totalPhotos <= 9, "RG-181 : prof qui bouge sans arrêt : pas de rafale (\(course.totalPhotos) clichés en 120 s)")
+    // Et même pendant une rafale passée (frein actif), une diapo qui reste au moins 12 s arrive.
+    let fast = runCourseSimulation(duration: 100) { t in
+        let slide = t < 20 ? a : t < 32 ? b : t < 44 ? c : a
+        return .init(slide: slide, person: prof(t).0, shadow: prof(t).1)
+    }
+    require(Set(fast.deliveredSlides()) == [1, 2, 3], "RG-181 : diapos de 12 s prises malgré le frein (\(fast.deliveredSlides()))")
     // Sans personne devant : règle d'origine (2 observations), aucune attente ajoutée.
     let clean = runCourseSimulation(duration: 70) { t in .init(slide: t < 20 ? a : t < 40 ? b : c) }
     require(clean.deliveredSlides() == [1, 2, 3] && clean.totalPhotos == 3, "RG-181 : sans personne, comportement inchangé")

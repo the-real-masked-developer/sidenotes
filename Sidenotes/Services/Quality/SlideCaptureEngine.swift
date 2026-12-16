@@ -328,8 +328,7 @@ struct SlideCaptureEngine: Sendable {
     func braking(at now: Double) -> Bool { Self.isBurst(recentShots, now: now) }
 
     private mutating func confirm(_ current: Reference, as trigger: Trigger, ready: Bool, time: Double) -> Trigger? {
-        if let previous = candidate,
-           SlideVisibility.compare(previous.signature, maskA: previous.mask, current.signature, maskB: current.mask) == .same {
+        if let previous = candidate, coherent(previous, current, as: trigger) {
             candidateStreak += 1
             candidate = current
             guard ready, stableEnough(previous, current, as: trigger, time: time) else { return nil }
@@ -344,16 +343,34 @@ struct SlideCaptureEngine: Sendable {
         return nil
     }
 
+    /// Deux vues successives montrent-elles la même chose ? Règle d'origine, plus (RG-181) : pour une
+    /// vraie nouvelle diapo (changement loin des personnes), la partie de l'écran loin des personnes
+    /// suffit. Un prof qui bouge sans arrêt devant ne fait donc jamais rater une diapo.
+    private func coherent(_ previous: Reference, _ current: Reference, as trigger: Trigger) -> Bool {
+        if SlideVisibility.compare(previous.signature, maskA: previous.mask, current.signature, maskB: current.mask) == .same {
+            return true
+        }
+        guard trigger == .newSlide, Self.occluded(previous, current), !changeOnlyNearPeople(current) else { return false }
+        return SlideVisibility.compare(previous.signature, maskA: Self.widened(previous.mask),
+                                       current.signature, maskB: Self.widened(current.mask)) == .same
+    }
+
+    private static func occluded(_ a: Reference, _ b: Reference) -> Bool {
+        SlideVisibility.occludedFraction(a.mask) > clearOcclusion || SlideVisibility.occludedFraction(b.mask) > clearOcclusion
+    }
+
+    /// Masque élargi d'une zone de `nearPersonRadius` cases autour des personnes.
+    private static func widened(_ mask: [UInt8]?) -> [UInt8]? {
+        mask.map { SlideVisibility.dilated($0, radius: nearPersonRadius) }
+    }
+
     /// RG-181 : 2 observations concordantes (règle d'origine). Pour une nouvelle diapo vue
     /// alors que quelqu'un est devant l'écran, la vue doit aussi être restée stable 2 s, et 10 s
     /// après une rafale de prises : une silhouette mal découpée ou son ombre ne passent plus pour
     /// une diapo à chaque pause. Sans personne devant, rien ne change.
     private func stableEnough(_ previous: Reference, _ current: Reference, as trigger: Trigger, time: Double) -> Bool {
         guard candidateStreak >= Self.confirmations else { return false }
-        guard trigger == .newSlide else { return true }
-        let occluded = SlideVisibility.occludedFraction(previous.mask) > Self.clearOcclusion ||
-            SlideVisibility.occludedFraction(current.mask) > Self.clearOcclusion
-        guard occluded else { return true }
+        guard trigger == .newSlide, Self.occluded(previous, current) else { return true }
         let held = time - (candidateSince ?? time)
         let hold = Self.isBurst(recentShots, now: time) || changeOnlyNearPeople(current) ? Self.burstHold : Self.occludedHold
         return held >= hold
@@ -363,12 +380,9 @@ struct SlideCaptureEngine: Sendable {
     /// large zone autour des personnes ? Alors il peut venir d'elles (ombre, bras), pas de la diapo.
     private func changeOnlyNearPeople(_ current: Reference) -> Bool {
         guard let reference else { return false }
-        func widened(_ mask: [UInt8]?) -> [UInt8]? {
-            mask.map { SlideVisibility.dilated($0, radius: Self.nearPersonRadius) }
-        }
         let limit = Self.validThreshold(threshold)
-        guard let far = SlideVisibility.score(reference.signature, maskA: widened(reference.mask),
-                                              current.signature, maskB: widened(current.mask), floor: limit) else {
+        guard let far = SlideVisibility.score(reference.signature, maskA: Self.widened(reference.mask),
+                                              current.signature, maskB: Self.widened(current.mask), floor: limit) else {
             return true   // presque tout est près d'une personne : aucune preuve d'une nouvelle diapo
         }
         return far < limit
