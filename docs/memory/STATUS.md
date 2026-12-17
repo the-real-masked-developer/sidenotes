@@ -3,6 +3,10 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## Publiée en v1.0.381 (fb154b1, 17/12/2026) : couleurs rapides (bandeau à glisser-déposer, ajout depuis une palette, RG-183)
+- CI verte sur main après une relance de deux groupes UI tombés sur une machine très lente : `testCompanionMenu` (« Failed to terminate com.monnom.sidenotes » au lancement, avant toute étape du test) et `testRG121ReorderPageWithLastPageActive` (synthèse du glisser de page en 36 s au lieu d'une, puis vignette introuvable). Aucun lien avec le changement (pages et compagnon non touchés) ; les deux étaient verts sur la branche et à la relance. À surveiller : si `testRG121` retombe, rendre son glisser plus robuste (coordonnées résolues avant le geste, nouvel essai si l'ordre n'a pas changé).
+- 📱 À vérifier par l'utilisateur : glisser-déposer et retrait dans le bandeau de la fenêtre « Couleurs », ajout depuis une palette, dépôt animé dans la barre flottante.
+
 ## Couleurs rapides : bandeau et ajout depuis une palette (RG-183, COU-05, COU-06, AUTO-40) — 17/12/2026, Claude, branche `claude/palettes-reorg`
 - Demande : dans la fenêtre des couleurs, l'appui long sur une couleur pour la réorganiser soulevait toute la palette sans effet ; pouvoir ajouter, choisir, retirer, déplacer et créer des couleurs dans un défilement horizontal, avec un trait d'insertion et une animation, sans perdre le changement de palette.
 - Cause RG-183 : `.draggable`/`.dropDestination` sur les pastilles d'une `LazyVGrid` placée dans une ligne de `List` : UIKit soulève la cellule entière.
@@ -11,7 +15,7 @@
 - Modèle : `removeQuickColor` (couleur choisie conservée), `addQuickColors`, `toggleQuickColor` ; `moveQuickColor` protégé contre un indice choisi hors limites.
 - Barre flottante (COU-06) : `ForEach` indexé par identités stables (`QuickColorMath.ids`) : au dépôt, la couleur glisse à sa place (avant, une autre couleur repartait en arrière).
 - Test UI : `testHighlighterInFloatingBar` étendu (`checkQuickColorsStrip` : déplacer de 100 pt, retirer à 72 pt vers le bas, ajouter depuis une palette). Identifiants `quickColor.N`, `quickColors.addFromPalette`, `paletteColor.#RRGGBB`.
-- ✅ QualityChecks en local (37 groupes) ; CI verte sur la branche : IPA (8ee3870), CI modulaire, 6 groupes UI (9085596, `testHighlighterInFloatingBar` avec le bandeau : déplacer, retirer, ajouter). ⏳ Livraison sur main avec l'accord de l'utilisateur. 📱 Geste réel à vérifier sur iPad. Pas de défilement automatique en bord de bandeau pendant un glissé (comme la barre flottante).
+- ✅ QualityChecks en local (37 groupes) ; CI verte sur la branche : IPA (8ee3870), CI modulaire, 6 groupes UI (9085596, `testHighlighterInFloatingBar` avec le bandeau : déplacer, retirer, ajouter). Livré sur main avec l'accord de l'utilisateur et publié en v1.0.381. 📱 Geste réel à vérifier sur iPad. Pas de défilement automatique en bord de bandeau pendant un glissé (comme la barre flottante).
 
 ## Publiée en v1.0.379 (a7ee7cc, 17/12/2026) : autotest du rendu, mesure d'énergie automatique, icônes homogènes, 40 icônes, 12 formes
 - CI verte sur main après une relance de `compagnon-couvertures` : `testEnergyMeasurementReport` a une fois expiré (« Failed to get matching snapshots: Timed out while evaluating UI query ») en rouvrant Réglages › Pages juste après la mesure automatique ; passé sur la branche (2 fois) et à la relance. À surveiller : si ça revient, alléger la vérification (résumé dans le bandeau de fin plutôt que réouverture des réglages) et chercher un ralentissement réel après la mesure.
