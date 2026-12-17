@@ -204,9 +204,12 @@ extension EditorScreen {
         let drag = colorDrag?.tag == tag ? colorDrag : nil
         // Espace d'insertion visé (0…count) pendant le glissé.
         let gap: Int? = drag.map { d in Self.colorGap(from: d.from, dx: d.dx, slot: slot, count: count) }
+        // Identités stables (couleur + rang parmi les identiques) : au dépôt, l'animation suit chaque couleur
+        // jusqu'à sa nouvelle place au lieu de faire glisser la mauvaise (RG-183).
+        let ids = QuickColorMath.ids(colors.wrappedValue)
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
-                ForEach(colors.wrappedValue.indices, id: \.self) { i in
+                ForEach(Array(ids.enumerated()), id: \.element) { i, _ in
                     let lifted = drag?.from == i
                     Circle()
                         .fill(Color(hex: colors.wrappedValue[i]))
@@ -215,12 +218,8 @@ extension EditorScreen {
                         .overlay(Circle().stroke(Color.primary, lineWidth: selected.wrappedValue == i ? 2 : 0).padding(-3))
                         .scaleEffect(lifted ? 1.25 : (selected.wrappedValue == i ? 1.06 : 1))
                         .shadow(color: .black.opacity(lifted ? 0.3 : 0), radius: 4, y: 2)
-                        .offset(x: lifted ? (drag?.dx ?? 0) : {
-                            guard let d = drag, let g = gap else { return CGFloat.zero }
-                            if g > d.from, i > d.from, i < g { return -slot }
-                            if g <= d.from, i >= g, i < d.from { return slot }
-                            return CGFloat.zero
-                        }())
+                        .offset(x: lifted ? (drag?.dx ?? 0)
+                                : QuickColorMath.shift(index: i, from: drag?.from ?? -1, gap: gap, slot: slot))
                         .animation(Motion.snappy, value: gap)
                         .zIndex(lifted ? 1 : 0)
                         .animation(Motion.bouncy, value: selected.wrappedValue)

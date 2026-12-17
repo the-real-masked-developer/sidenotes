@@ -2678,3 +2678,69 @@ func folderIconChecks() {
     print("PASS: AUTO-39 icônes de dossier homogènes : encombrement commun, centrage, formes au même cadre, couvercle")
 }
 folderIconChecks()
+
+// AUTO-40 / RG-183 : bandeau des couleurs rapides (fenêtre « Couleurs ») — déplacer, retirer, ajouter.
+func quickColorStripChecks() {
+    let ids = QuickColorMath.ids(["#aa0000", "#AA0000", "#00ff00"])
+    require(ids == ["#AA0000·0", "#AA0000·1", "#00FF00·0"], "AUTO-40 : identités stables, doublons distingués")
+    require(Set(QuickColorMath.ids(["#111111", "#222222", "#333333", "#111111"])).count == 4, "AUTO-40 : identités uniques")
+    // Déplacer une couleur ne change l'identité d'aucune autre (l'animation suit chaque couleur).
+    let before = ["#111111", "#222222", "#333333", "#444444"]
+    let moved = ReorderMath.moving(before, sources: IndexSet(integer: 0), gap: 3)
+    require(moved == ["#222222", "#333333", "#111111", "#444444"], "AUTO-40 : déplacement retirer-puis-insérer")
+    require(Set(QuickColorMath.ids(before)) == Set(QuickColorMath.ids(moved)), "AUTO-40 : mêmes identités après déplacement")
+
+    // RG-183 : le glissé du bandeau (cases de 44 pt) pose la couleur à la place visée par le trait.
+    let slot: CGFloat = 44
+    require(ReorderMath.destination(from: 0, gap: ReorderMath.gap(from: 0, dx: 88, slot: slot, count: 8)) == 2,
+            "RG-183 : glisser de deux cases vers la droite")
+    require(ReorderMath.destination(from: 3, gap: ReorderMath.gap(from: 3, dx: -10, slot: slot, count: 8)) == nil,
+            "RG-183 : un petit glissé ne déplace rien")
+
+    // Voisines qui s'écartent pendant le glissé.
+    require(QuickColorMath.shift(index: 2, from: 1, gap: 4, slot: slot) == -slot
+            && QuickColorMath.shift(index: 3, from: 1, gap: 4, slot: slot) == -slot
+            && QuickColorMath.shift(index: 4, from: 1, gap: 4, slot: slot) == 0
+            && QuickColorMath.shift(index: 0, from: 1, gap: 4, slot: slot) == 0, "AUTO-40 : vers la droite, les voisines reculent d'une case")
+    require(QuickColorMath.shift(index: 1, from: 4, gap: 1, slot: slot) == slot
+            && QuickColorMath.shift(index: 3, from: 4, gap: 1, slot: slot) == slot
+            && QuickColorMath.shift(index: 0, from: 4, gap: 1, slot: slot) == 0
+            && QuickColorMath.shift(index: 5, from: 4, gap: 1, slot: slot) == 0, "AUTO-40 : vers la gauche, les voisines avancent d'une case")
+    require(QuickColorMath.shift(index: 2, from: 1, gap: nil, slot: slot) == 0
+            && QuickColorMath.shift(index: 1, from: 1, gap: 4, slot: slot) == 0, "AUTO-40 : sans glissé, rien ne bouge")
+    // Zone « retirer » : les suivantes se resserrent déjà (espace visé = fin de liste).
+    require(QuickColorMath.shift(index: 5, from: 2, gap: 8, slot: slot) == -slot
+            && QuickColorMath.shift(index: 1, from: 2, gap: 8, slot: slot) == 0, "AUTO-40 : aperçu du retrait")
+
+    require(!QuickColorMath.wantsRemoval(dy: 39, threshold: 40, count: 5), "AUTO-40 : retrait seulement au-delà du seuil")
+    require(QuickColorMath.wantsRemoval(dy: 40, threshold: 40, count: 5), "AUTO-40 : retrait au seuil")
+    require(!QuickColorMath.wantsRemoval(dy: 200, threshold: 40, count: 1), "AUTO-40 : la dernière couleur n'est jamais retirée")
+    require(!QuickColorMath.wantsRemoval(dy: -80, threshold: 40, count: 5), "AUTO-40 : glisser vers le haut ne retire pas")
+
+    // La couleur choisie reste la même après un retrait.
+    require(QuickColorMath.selection(afterRemoving: 1, selected: 4, count: 8) == 3, "AUTO-40 : retrait avant la couleur choisie")
+    require(QuickColorMath.selection(afterRemoving: 6, selected: 4, count: 8) == 4, "AUTO-40 : retrait après la couleur choisie")
+    require(QuickColorMath.selection(afterRemoving: 4, selected: 4, count: 8) == 4, "AUTO-40 : la voisine remplace la couleur retirée")
+    require(QuickColorMath.selection(afterRemoving: 7, selected: 7, count: 8) == 6, "AUTO-40 : retrait de la dernière choisie")
+    require(QuickColorMath.selection(afterRemoving: 0, selected: 12, count: 8) == 6, "AUTO-40 : indice hors limites borné")
+    require(QuickColorMath.selection(afterRemoving: 0, selected: 0, count: 1) == 0, "AUTO-40 : liste d'une couleur")
+
+    // Ajout depuis une palette, sans doublon.
+    let base = ["#111111", "#2F62C9"]
+    let one = QuickColorMath.adding(["#ff0000"], to: base)
+    require(one.colors == ["#111111", "#2F62C9", "#ff0000"] && one.first == 2, "AUTO-40 : ajout à la fin, choisi")
+    let dup = QuickColorMath.adding(["#2f62c9"], to: base)
+    require(dup.colors == base && dup.first == 1, "AUTO-40 : couleur déjà présente (casse ignorée), rien n'est ajouté")
+    let many = QuickColorMath.adding(["#2F62C9", "#00FF00", "#00ff00", "#0000FF"], to: base)
+    require(many.colors == ["#111111", "#2F62C9", "#00FF00", "#0000FF"] && many.first == 1, "AUTO-40 : tout ajouter sans doublon")
+    require(QuickColorMath.adding([], to: base).colors == base && QuickColorMath.adding([], to: base).first == nil, "AUTO-40 : rien à ajouter")
+    require(QuickColorMath.contains("2f62c9", in: base) && !QuickColorMath.contains("#2F62CA", in: base), "AUTO-40 : présence")
+
+    // Coche lisible sur toutes les couleurs.
+    require(QuickColorMath.isLight("#FFF200") && QuickColorMath.isLight("#FFFFFF") && QuickColorMath.isLight("#B6FF00"), "AUTO-40 : couleurs claires")
+    require(!QuickColorMath.isLight("#1C1B22") && !QuickColorMath.isLight("#000000") && !QuickColorMath.isLight("#2F62C9")
+            && !QuickColorMath.isLight("#B83256"), "AUTO-40 : couleurs sombres")
+    require(QuickColorMath.isLight("pas une couleur"), "AUTO-40 : valeur illisible sans plantage")
+    print("PASS: AUTO-40 bandeau des couleurs rapides : identités stables, voisines, retrait, couleur choisie, ajout sans doublon")
+}
+quickColorStripChecks()

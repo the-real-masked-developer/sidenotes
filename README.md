@@ -438,16 +438,19 @@ Pour taper ton cours au clavier, comme dans un traitement de texte, tout en gard
 La police et la taille de départ se règlent dans **Réglages › Pages › Écriture au clavier**.
 
 ### Couleurs et palettes 🎨
-Le rond **＋** à côté des couleurs du stylo (ou un 2e toucher sur une couleur) ouvre la fenêtre des couleurs :
+Le rond **＋** à côté des couleurs du stylo (ou un 2e toucher sur une couleur) ouvre la fenêtre des couleurs. En haut, le **bandeau de tes couleurs rapides** : fais-le défiler du doigt vers la gauche ou la droite.
 
 | Tu veux… | Tu fais… |
 |---|---|
-| Voir toutes tes couleurs rapides | Elles sont toutes affichées en haut. |
+| Choisir une couleur | **Touche-la** dans le bandeau : un anneau l'entoure. |
+| Déplacer une couleur | **Maintiens-la**, puis glisse-la : elle grossit, ses voisines s'écartent et un **trait vertical** montre exactement où elle sera posée. Lâche : elle glisse à sa nouvelle place. |
+| Retirer une couleur | **Maintiens-la et glisse-la vers le bas**, jusqu'à la zone rouge *Glisse ici pour retirer* : la zone se remplit, lâche. Ou bien **Modifier**, puis ⊖. Il reste toujours au moins une couleur. |
+| Créer une couleur | Le **cercle en pointillés ＋**, à la fin du bandeau : sélecteur complet avec **pipette**. |
+| Ajouter la couleur d'une palette | *Ajouter des couleurs d'une palette* : touche une couleur pour l'ajouter (une coche apparaît), touche-la encore pour la retirer. *Tout ajouter* prend toute la palette, sans doublon. |
 | Changer la couleur choisie | *Modifier la couleur choisie* : sélecteur complet, avec **pipette** pour prendre une couleur à l'écran. |
-| Ajouter une couleur | Le **cercle en pointillés ＋**, à la fin des couleurs. |
-| Supprimer ou réorganiser | **Modifier** : ⊖ retire une couleur ; **maintiens une couleur et glisse-la** pour la déplacer. |
 | Réorganiser dans la barre flottante | **Appui long** sur une couleur, puis glisse-la : un **trait vertical** montre où elle sera déposée. |
 | Changer toutes les couleurs d'un coup | Touche une **palette** : elle remplace toutes tes couleurs rapides. |
+| Ajouter toutes les couleurs d'une palette | **Glisse la palette vers la droite** (*Ajouter*), ou **maintiens-la** : *Ajouter ses couleurs à l'accès rapide*. |
 | Supprimer ou dupliquer une palette | **Glisse la palette vers la gauche** : *Supprimer* (palettes perso seulement) ou *Dupliquer*. |
 | Créer ta palette | *Enregistrer ces couleurs comme palette*. |
 
@@ -990,6 +993,8 @@ Sidenotes/
 ---
 
 ## 📝 Journal des versions
+
+- 17/12/2026 — **Couleurs rapides : glisser-déposer réparé et bandeau tout neuf.** Dans la fenêtre des couleurs, maintenir une couleur pour la déplacer soulevait toute la palette et ne faisait rien : c'est corrigé. Les couleurs sont maintenant dans un **bandeau qui défile** : touche pour choisir ; maintiens puis glisse pour déplacer (les voisines s'écartent, un trait montre la place, la couleur glisse jusqu'à sa nouvelle place) ; glisse vers le bas pour retirer ; ＋ pour créer. Nouveau : *Ajouter des couleurs d'une palette*, une par une ou *Tout ajouter*, sans doublon. Dans la barre flottante, la couleur déposée glisse maintenant jusqu'à sa place (avant, une autre couleur semblait repartir en arrière).
 
 - 16/12/2026 — **Six nouvelles formes de dossier** (Suspendu, Accordéon, Tiroirs, Porte-documents, Élastiques, Carnet) et **40 nouvelles icônes** (animaux, lettres et langues, histoire et société, vie étudiante, arts et sport). Les icônes n'ont plus de fond clair (la boîte perd son étiquette) et ont la même taille, un peu plus grande, sur toutes les formes ; sur le classeur, l'icône est au milieu.
 

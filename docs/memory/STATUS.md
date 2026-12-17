@@ -3,6 +3,16 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## Couleurs rapides : bandeau et ajout depuis une palette (RG-183, COU-05, COU-06, AUTO-40) — 17/12/2026, Claude, branche `claude/palettes-reorg`
+- Demande : dans la fenêtre des couleurs, l'appui long sur une couleur pour la réorganiser soulevait toute la palette sans effet ; pouvoir ajouter, choisir, retirer, déplacer et créer des couleurs dans un défilement horizontal, avec un trait d'insertion et une animation, sans perdre le changement de palette.
+- Cause RG-183 : `.draggable`/`.dropDestination` sur les pastilles d'une `LazyVGrid` placée dans une ligne de `List` : UIKit soulève la cellule entière.
+- `QuickColorStrip` (Views/Editor) : bandeau hors de la liste (carte en haut de la fenêtre), appui long 0,3 s puis glissé (`@GestureState`, `ReorderMath`), voisines décalées (`QuickColorMath.shift`), trait d'insertion, glisser vers le bas ≥ 40 pt = retirer (zone rouge, jamais la dernière), ＋ (sélecteur avec pipette), mode Modifier ⊖ gardé, actions VoiceOver (gauche/droite/retirer), retours haptiques (`sensoryFeedback`), `.scrollClipDisabled` + masque vertical pour que la couleur soulevée sorte du bandeau.
+- `AddPaletteColorsView` : toucher une couleur l'ajoute (coche), la retoucher la retire ; *Tout ajouter* sans doublon ; aperçu de l'accès rapide. Lignes de palette : glisser vers la droite *Ajouter* et menu d'appui long (utiliser, ajouter ses couleurs, dupliquer, supprimer). Toucher une palette la remplace toujours.
+- Modèle : `removeQuickColor` (couleur choisie conservée), `addQuickColors`, `toggleQuickColor` ; `moveQuickColor` protégé contre un indice choisi hors limites.
+- Barre flottante (COU-06) : `ForEach` indexé par identités stables (`QuickColorMath.ids`) : au dépôt, la couleur glisse à sa place (avant, une autre couleur repartait en arrière).
+- Test UI : `testHighlighterInFloatingBar` étendu (`checkQuickColorsStrip` : déplacer de 100 pt, retirer à 72 pt vers le bas, ajouter depuis une palette). Identifiants `quickColor.N`, `quickColors.addFromPalette`, `paletteColor.#RRGGBB`.
+- ✅ QualityChecks en local (37 groupes). ⏳ CI de la branche. Pas de défilement automatique en bord de bandeau pendant un glissé (comme la barre flottante).
+
 ## Publiée en v1.0.379 (a7ee7cc, 17/12/2026) : autotest du rendu, mesure d'énergie automatique, icônes homogènes, 40 icônes, 12 formes
 - CI verte sur main après une relance de `compagnon-couvertures` : `testEnergyMeasurementReport` a une fois expiré (« Failed to get matching snapshots: Timed out while evaluating UI query ») en rouvrant Réglages › Pages juste après la mesure automatique ; passé sur la branche (2 fois) et à la relance. À surveiller : si ça revient, alléger la vérification (résumé dans le bandeau de fin plutôt que réouverture des réglages) et chercher un ralentissement réel après la mesure.
 - 📱 À vérifier par l'utilisateur : autotest (rapport), mesure automatique (rapport comparatif), icônes et formes (symboles Apple compris).

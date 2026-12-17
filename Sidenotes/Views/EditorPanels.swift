@@ -424,63 +424,47 @@ struct MorePanel: View {
 
 // MARK: - Couleurs rapides et palettes
 
-/// Toutes les couleurs rapides (modifier avec pipette, ajouter, supprimer, réorganiser) et les palettes.
+/// Toutes les couleurs rapides (choisir, modifier avec pipette, ajouter, retirer, réorganiser) et les palettes.
 /// Modifier une palette intégrée en crée une copie personnelle ; une palette personnelle est modifiée directement.
+/// Le bandeau des couleurs est hors de la liste (RG-183) : un appui long ne soulève plus toute la palette.
 struct QuickColorsPanel: View {
     @Bindable var model: NotebookEditorModel
     let highlighter: Bool
     @State private var editing = false
-    @State private var newColor = Color(hex: "#5B6472")
     @State private var addingIndex: Int?            // couleur en cours d'ajout (le sélecteur envoie plusieurs valeurs)
     private var palettes: PaletteStore { PaletteStore.shared }
-    private let columns = Array(repeating: GridItem(.fixed(38), spacing: 10), count: 6)
 
     private var colors: [String] { highlighter ? model.highlighterColors : model.penColors }
     private var selected: Int { highlighter ? model.highlighterColorIndex : model.penColorIndex }
-    private func select(_ i: Int) {
-        if highlighter { model.highlighterColorIndex = i } else { model.penColorIndex = i }
-    }
     private var currentPaletteID: UUID? { highlighter ? model.highlighterPaletteID : model.penPaletteID }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    colorsGrid
-                    ColorPicker(selection: Binding(
-                        get: { Color(hex: colors[min(selected, colors.count - 1)]) },
-                        set: { c in let i = selected; model.editQuickColors(highlighter: highlighter) { $0[i] = c.hexString } }),
-                                supportsOpacity: false) {
-                        Label("Modifier la couleur choisie", systemImage: "eyedropper")
-                    }
-                } header: {
-                    HStack {
-                        Text("Couleurs rapides")
-                        Spacer()
-                        Button(editing ? "OK" : "Modifier") { withAnimation(Motion.snappy) { editing.toggle(); addingIndex = nil } }
-                            .font(.subheadline.weight(.semibold)).textCase(nil)
-                    }
-                } footer: {
-                    Text(editing ? "Touche ⊖ pour retirer une couleur. Maintiens une couleur et glisse-la pour la déplacer."
-                                 : "Le cercle ＋ ajoute une couleur (le sélecteur contient une pipette).")
-                }
-                .listRowBackground(Theme.card)
+            VStack(spacing: 0) {
+                quickColorsCard
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                    .zIndex(1)
+                List {
+                    paletteSection("Mes palettes", list: palettes.custom, emptyText: "Aucune palette personnelle pour l'instant.")
+                    paletteSection("Palettes standards", list: PaletteStore.builtIns, emptyText: nil)
 
-                paletteSection("Mes palettes", list: palettes.custom, emptyText: "Aucune palette personnelle pour l'instant.")
-                paletteSection("Palettes standards", list: PaletteStore.builtIns, emptyText: nil)
-
-                Section {
-                    Button {
-                        let n = palettes.custom.count + 1
-                        let p = palettes.create(named: "Ma palette \(n)", colors: colors)
-                        if highlighter { model.highlighterPaletteID = p.id } else { model.penPaletteID = p.id }
-                    } label: {
-                        Label("Enregistrer ces couleurs comme palette", systemImage: "square.and.arrow.down")
+                    Section {
+                        Button {
+                            let n = palettes.custom.count + 1
+                            let p = palettes.create(named: "Ma palette \(n)", colors: colors)
+                            if highlighter { model.highlighterPaletteID = p.id } else { model.penPaletteID = p.id }
+                        } label: {
+                            Label("Enregistrer ces couleurs comme palette", systemImage: "square.and.arrow.down")
+                        }
+                    } footer: {
+                        Text("Toucher une palette remplace les couleurs rapides ; la maintenir propose d'ajouter ses couleurs.")
                     }
+                    .listRowBackground(Theme.card)
                 }
-                .listRowBackground(Theme.card)
+                .scrollContentBackground(.hidden)
             }
-            .scrollContentBackground(.hidden)
             .background(Theme.panel)
             .navigationTitle("Couleurs")
             .navigationBarTitleDisplayMode(.inline)
@@ -492,63 +476,46 @@ struct QuickColorsPanel: View {
 
     // MARK: Couleurs rapides
 
-    private var colorsGrid: some View {
-        LazyVGrid(columns: columns, spacing: 10) {
-            ForEach(Array(colors.enumerated()), id: \.offset) { i, hex in
-                Circle().fill(Color(hex: hex))
-                    .frame(width: 34, height: 34)
-                    .overlay(Circle().stroke(Color.gray.opacity(0.35), lineWidth: 0.5))
-                    .overlay(Circle().stroke(Theme.ink, lineWidth: selected == i && !editing ? 2.5 : 0).padding(-4))
-                    .overlay(alignment: .topTrailing) {
-                        if editing && colors.count > 1 {
-                            Button {
-                                withAnimation(Motion.snappy) { model.editQuickColors(highlighter: highlighter) { $0.remove(at: i) } }
-                            } label: {
-                                Image(systemName: "minus.circle.fill").font(.system(size: 17))
-                                    .foregroundStyle(.white, Color(hex: "#B23A48"))
-                            }
-                            .buttonStyle(.plain)
-                            .offset(x: 6, y: -6)
-                            .transition(.scale.combined(with: .opacity))
-                        }
-                    }
-                    .rotationEffect(.degrees(editing ? (i.isMultiple(of: 2) ? -3 : 3) : 0))
-                    .frame(width: 38, height: 38)
-                    .contentShape(Circle())
-                    .onTapGesture { if !editing { select(i); addingIndex = nil } }
-                    .draggable("\(i)")
-                    .dropDestination(for: String.self) { items, _ in
-                        guard let s = items.first, let from = Int(s), from != i else { return false }
-                        withAnimation(Motion.snappy) { model.moveQuickColor(from: from, to: i, highlighter: highlighter) }
-                        return true
-                    }
-                    .accessibilityLabel("Couleur \(i + 1)")
+    private var quickColorsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("COULEURS RAPIDES").font(.caption.weight(.semibold)).foregroundStyle(Theme.ink.opacity(0.6))
+                Spacer()
+                Button(editing ? "OK" : "Modifier") { withAnimation(Motion.snappy) { editing.toggle(); addingIndex = nil } }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier("quickColors.edit")
             }
-            // Cercle en pointillés « + » : il ouvre le sélecteur de couleur (avec pipette) et ajoute la couleur.
-            ZStack {
-                ColorPicker("", selection: Binding(get: { newColor }, set: { c in
-                    newColor = c
-                    let hex = c.hexString
-                    if let i = addingIndex, i < colors.count {
-                        model.editQuickColors(highlighter: highlighter) { $0[i] = hex }
-                    } else {
-                        model.editQuickColors(highlighter: highlighter) { $0.append(hex) }
-                        addingIndex = colors.count - 1
-                        select(colors.count - 1)
+            QuickColorStrip(model: model, highlighter: highlighter, editing: editing, addingIndex: $addingIndex)
+            Divider()
+            ColorPicker(selection: Binding(
+                get: { Color(hex: colors.isEmpty ? "#1C1B22" : colors[min(max(selected, 0), colors.count - 1)]) },
+                set: { c in
+                    let i = selected
+                    model.editQuickColors(highlighter: highlighter) { list in
+                        if list.indices.contains(i) { list[i] = c.hexString }
                     }
-                }), supportsOpacity: false)
-                .labelsHidden()
-                .opacity(0.02)
-                .scaleEffect(1.4)
-                Image(systemName: "plus").font(.system(size: 14, weight: .bold))
-                    .frame(width: 34, height: 34)
-                    .background(Circle().strokeBorder(Theme.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])))
-                    .allowsHitTesting(false)
+                }),
+                        supportsOpacity: false) {
+                Label("Modifier la couleur choisie", systemImage: "eyedropper")
             }
-            .frame(width: 38, height: 38)
-            .accessibilityLabel("Ajouter une couleur")
+            .font(.subheadline)
+            Divider()
+            NavigationLink {
+                AddPaletteColorsView(model: model, highlighter: highlighter)
+            } label: {
+                HStack {
+                    Label("Ajouter des couleurs d'une palette", systemImage: "plus.circle")
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ink.opacity(0.35))
+                }
+                .font(.subheadline)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("quickColors.addFromPalette")
         }
-        .padding(.vertical, 6)
+        .padding(12)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: Palettes
@@ -589,6 +556,26 @@ struct QuickColorsPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                withAnimation(Motion.snappy) { model.addQuickColors(p.colors, highlighter: highlighter, select: false) }
+            } label: { Label("Ajouter", systemImage: "plus.circle") }
+            .tint(Color(hex: "#1F7A6D"))
+        }
+        .contextMenu {
+            Button { withAnimation(Motion.snappy) { model.applyPalette(p, highlighter: highlighter) } } label: {
+                Label("Utiliser cette palette", systemImage: "paintpalette")
+            }
+            Button { withAnimation(Motion.snappy) { model.addQuickColors(p.colors, highlighter: highlighter, select: false) } } label: {
+                Label("Ajouter ses couleurs à l'accès rapide", systemImage: "plus.circle")
+            }
+            Button { palettes.create(named: p.name + " (copie)", colors: p.colors) } label: {
+                Label("Dupliquer", systemImage: "plus.square.on.square")
+            }
+            if !p.builtIn {
+                Button(role: .destructive) { palettes.delete(p.id) } label: { Label("Supprimer", systemImage: "trash") }
+            }
+        }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if !p.builtIn {
                 Button(role: .destructive) { palettes.delete(p.id) } label: { Label("Supprimer", systemImage: "trash") }

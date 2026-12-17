@@ -45,14 +45,47 @@ extension NotebookEditorModel {
         let list = highlighter ? highlighterColors : penColors
         guard from != to, list.indices.contains(from), list.indices.contains(to) else { return }
         let selectedIndex = highlighter ? highlighterColorIndex : penColorIndex
-        let selectedHex = list[selectedIndex]
+        let selectedHex = list.indices.contains(selectedIndex) ? list[selectedIndex] : nil
         editQuickColors(highlighter: highlighter) { c in
             let x = c.remove(at: from)
             c.insert(x, at: to)
         }
         let now = highlighter ? highlighterColors : penColors
-        let newIndex = selectedIndex == from ? to : (now.firstIndex(of: selectedHex) ?? 0)
+        let newIndex = selectedIndex == from ? to : (selectedHex.flatMap { now.firstIndex(of: $0) } ?? 0)
         if highlighter { highlighterColorIndex = newIndex } else { penColorIndex = newIndex }
+    }
+
+    /// Retire une couleur rapide (jamais la dernière) ; la couleur choisie reste la même.
+    func removeQuickColor(at index: Int, highlighter: Bool) {
+        let list = highlighter ? highlighterColors : penColors
+        guard list.count > 1, list.indices.contains(index) else { return }
+        let selectedIndex = highlighter ? highlighterColorIndex : penColorIndex
+        let next = QuickColorMath.selection(afterRemoving: index, selected: selectedIndex, count: list.count)
+        editQuickColors(highlighter: highlighter) { $0.remove(at: index) }
+        if highlighter { highlighterColorIndex = next } else { penColorIndex = next }
+    }
+
+    /// Ajoute des couleurs (d'une palette) à la fin des couleurs rapides, sans doublon.
+    /// `select` : la première couleur demandée devient la couleur choisie.
+    func addQuickColors(_ hexes: [String], highlighter: Bool, select: Bool) {
+        let list = highlighter ? highlighterColors : penColors
+        let result = QuickColorMath.adding(hexes, to: list)
+        if result.colors.count != list.count {
+            editQuickColors(highlighter: highlighter) { $0 = result.colors }
+        }
+        guard select, let first = result.first else { return }
+        if highlighter { highlighterColorIndex = first } else { penColorIndex = first }
+    }
+
+    /// Ajoute la couleur si elle manque, la retire si elle y est déjà (jamais la dernière).
+    func toggleQuickColor(_ hex: String, highlighter: Bool) {
+        let list = highlighter ? highlighterColors : penColors
+        let key = QuickColorMath.canonical(hex)
+        if let i = list.firstIndex(where: { QuickColorMath.canonical($0) == key }) {
+            removeQuickColor(at: i, highlighter: highlighter)
+        } else {
+            addQuickColors([hex], highlighter: highlighter, select: true)
+        }
     }
 
 }

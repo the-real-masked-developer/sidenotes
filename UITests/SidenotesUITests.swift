@@ -471,6 +471,7 @@ final class SidenotesUITests: XCTestCase {
     }
 
     /// SUR-08 : le surligneur est dans la barre flottante (plus dans la barre du haut) ; aller-retour avec le stylo.
+    /// Puis COU-05, RG-183 : bandeau de la fenêtre « Couleurs » (déplacer, retirer, ajouter depuis une palette).
     func testHighlighterInFloatingBar() {
         XCTAssertTrue(createNotebook(unique("Surligneur")))
         let hl = app.buttons["editor.highlighter"]
@@ -485,6 +486,63 @@ final class SidenotesUITests: XCTestCase {
         back.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Surligneur'")).firstMatch.waitForExistence(timeout: 3),
                       "SUR-08 : retour au stylo")
+        checkQuickColorsStrip()
+    }
+
+    /// COU-05, RG-183 : fenêtre « Couleurs ». Maintenir puis glisser une couleur la déplace (et non toute la palette),
+    /// la glisser vers le bas la retire, puis on la rajoute depuis une palette.
+    private func checkQuickColorsStrip() {
+        let open = app.buttons["Couleurs et palettes"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 3), "COU-05 : bouton « + » des couleurs")
+        open.tap()
+        let any = app.descendants(matching: .any)
+        let first = any["quickColor.0"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5), "COU-05 : bandeau des couleurs rapides")
+        let swatches = any.matching(NSPredicate(format: "identifier BEGINSWITH %@", "quickColor."))
+        let count = swatches.count
+        guard count >= 3 else { return XCTFail("COU-05 : au moins trois couleurs rapides (\(count))") }
+        func hex(_ i: Int) -> String {
+            String(((any["quickColor.\(i)"].value as? String) ?? "").prefix(7)).uppercased()
+        }
+        let h0 = hex(0), h1 = hex(1), h2 = hex(2)
+        shot("couleurs-bandeau")
+
+        // Déplacer : la 1re couleur glissée de deux cases et demie va à la 3e place.
+        let start = first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.7, thenDragTo: start.withOffset(CGVector(dx: 100, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitUntil(4) { hex(2) == h0 }, "RG-183 : la couleur glissée est posée à la 3e place")
+        XCTAssertEqual(hex(0), h1, "RG-183 : les voisines ont glissé d'une case")
+        XCTAssertEqual(hex(1), h2, "RG-183 : les voisines ont glissé d'une case")
+        XCTAssertEqual(swatches.count, count, "RG-183 : aucune couleur perdue ni palette déplacée")
+        shot("couleurs-bandeau-deplacee")
+
+        // Retirer : la 2e couleur (h2) glissée vers le bas.
+        let second = any["quickColor.1"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        second.press(forDuration: 0.7, thenDragTo: second.withOffset(CGVector(dx: 0, dy: 72)),
+                     withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitUntil(4) { swatches.count == count - 1 }, "COU-05 : glisser vers le bas retire la couleur")
+        XCTAssertEqual(hex(1), h0, "COU-05 : les suivantes se resserrent")
+
+        // Ajouter depuis une palette : la couleur retirée (ou, à défaut, une couleur absente).
+        let add = any["quickColors.addFromPalette"]
+        XCTAssertTrue(add.waitForExistence(timeout: 3), "COU-05 : « Ajouter des couleurs d'une palette »")
+        add.tap()
+        XCTAssertTrue(app.navigationBars["Ajouter des couleurs"].waitForExistence(timeout: 4), "COU-05 : écran d'ajout")
+        let removed = app.buttons["paletteColor.\(h2)"].firstMatch
+        let foundRemoved = removed.waitForExistence(timeout: 2)
+        let pick = foundRemoved ? removed
+            : app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND NOT (value == %@)",
+                                               "paletteColor.", "dans l'accès rapide")).firstMatch
+        let expected = foundRemoved ? h2 : String(pick.identifier.dropFirst("paletteColor.".count))
+        for _ in 0..<3 where pick.exists && !pick.isHittable { app.swipeUp() }
+        XCTAssertTrue(pick.exists, "COU-05 : une couleur de palette à ajouter")
+        pick.tap()
+        XCTAssertTrue(waitUntil(4) { (pick.value as? String) == "dans l'accès rapide" }, "COU-05 : coche sur la couleur ajoutée")
+        shot("couleurs-ajout-palette")
+        app.navigationBars["Ajouter des couleurs"].buttons.firstMatch.tap()
+        XCTAssertTrue(waitUntil(4) { swatches.count == count }, "COU-05 : la couleur ajoutée apparaît dans le bandeau")
+        XCTAssertEqual(hex(count - 1), expected, "COU-05 : ajoutée à la fin de l'accès rapide")
     }
 
     /// COMP-09, COMP-10 : « Fais une figure ! » : danse, yoga puis chenille, sans plantage
