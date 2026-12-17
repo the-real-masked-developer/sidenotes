@@ -505,6 +505,11 @@ final class SidenotesUITests: XCTestCase {
             String(((any["quickColor.\(i)"].value as? String) ?? "").prefix(7)).uppercased()
         }
         let h0 = hex(0), h1 = hex(1), h2 = hex(2)
+        // Le bandeau s'ouvre centré sur la couleur choisie : revenir au début si la 1re est cachée.
+        for _ in 0..<4 where !first.isHittable {
+            swatches.allElementsBoundByIndex.first(where: { $0.isHittable })?.swipeRight()
+        }
+        XCTAssertTrue(first.isHittable, "COU-05 : début du bandeau visible")
         shot("couleurs-bandeau")
 
         // Déplacer : la 1re couleur glissée de deux cases et demie va à la 3e place.
