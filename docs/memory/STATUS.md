@@ -3,6 +3,10 @@
 > Mémoire commune Claude + ChatGPT. À mettre à jour à chaque début et fin de travail.
 > Légende : ✅ compilé · 📱 vérifié sur appareil par l'utilisateur · ⏳ en cours · ❓ à décider
 
+## Publiée en v1.0.379 (a7ee7cc, 17/12/2026) : autotest du rendu, mesure d'énergie automatique, icônes homogènes, 40 icônes, 12 formes
+- CI verte sur main après une relance de `compagnon-couvertures` : `testEnergyMeasurementReport` a une fois expiré (« Failed to get matching snapshots: Timed out while evaluating UI query ») en rouvrant Réglages › Pages juste après la mesure automatique ; passé sur la branche (2 fois) et à la relance. À surveiller : si ça revient, alléger la vérification (résumé dans le bandeau de fin plutôt que réouverture des réglages) et chercher un ralentissement réel après la mesure.
+- 📱 À vérifier par l'utilisateur : autotest (rapport), mesure automatique (rapport comparatif), icônes et formes (symboles Apple compris).
+
 ## Icônes de dossier homogènes (AUTO-39, DOS-21) — 16/12/2026, Claude, branche `claude/icones-homogenes` (contient autotest et mesure auto)
 - Demande : icônes homogènes en taille et en couleur, formes de dossier aussi, couvercle de la boîte à la bonne largeur, icône centrée (y compris effet d'optique).
 - `GlyphFit` (pur) : référence choisie par l'utilisateur = taille moyenne des pictogrammes de sciences (carré à 74 % du cadre, plus grand côté ≤ 92 %) : homogénéiser **sans agrandir** (les symboles Apple, qui remplissaient le cadre, rapetissent ~20 %) ; cadres d'icône d'origine par forme ; centrage optique à mi-chemin vers la masse (≤ 6 %). `ScienceGlyphs.visualBounds/bounds`. `FolderGeometry` (Collection2026.swift) : rectangles partagés par `FolderPartShape`, toutes les formes au cadre 100 × 80, couvercle 0–100 sur boîte 3–97 ; places d'icône. Dossier classique dessiné par `FolderShapeIcon` (même cadre).
